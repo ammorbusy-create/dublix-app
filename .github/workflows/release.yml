@@ -1,0 +1,87 @@
+name: Build & Release
+
+# v0.1.0 kabi tag yuborilganda (yoki qo'lda) Windows .exe va macOS .dmg yasaladi
+# va PUBLIC releases repoga joylanadi (kod private repoda qoladi).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows
+          - os: macos-latest        # Apple Silicon (M1/M2/M3/M4)
+            label: macOS-AppleSilicon
+          - os: macos-15-intel      # Intel Mac
+            label: macOS-Intel
+    runs-on: ${{ matrix.os }}
+    env:
+      DUBLIX_API_BASE: ${{ vars.DUBLIX_API_BASE }}
+      DUBLIX_BOT_URL: ${{ vars.DUBLIX_BOT_URL }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Sozlamalar tekshiruvi
+        shell: bash
+        run: |
+          if [ -z "$DUBLIX_API_BASE" ] || [ -z "$DUBLIX_BOT_URL" ]; then
+            echo "::error::Settings > Secrets and variables > Actions > Variables: DUBLIX_API_BASE va DUBLIX_BOT_URL ni kiriting"; exit 1
+          fi
+
+      - name: npm install
+        run: npm ci
+
+      - name: Ilova ichidagi fayllar (ffmpeg, yt-dlp, ONNX Runtime, model)
+        run: npm run prepare-assets
+
+      - name: Versiya (tag'dan)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.version='$V';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - name: Build va Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        with:
+          projectPath: app
+          owner: ${{ vars.RELEASE_OWNER }}
+          repo: ${{ vars.RELEASE_REPO }}
+          tagName: ${{ github.ref_name }}
+          releaseName: "Dublix ${{ github.ref_name }}"
+          releaseBody: |
+            **Windows:** `Dublix_..._x64-setup.exe` ni yuklab oling va o'rnating.
+            **Mac (M1/M2/M3/M4):** `Dublix_..._aarch64.dmg` · **Mac (Intel):** `Dublix_..._x64.dmg`
+
+            Mac'da birinchi ochishda: ilovani *Applications* ga torting → o'ng tugma → **Open** → **Open**.
+          releaseDraft: false
+          prerelease: false

@@ -1,0 +1,76 @@
+//! Loyiha ma'lumotlari (diskda project.json).
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Draft,
+    Queued,
+    Running,
+    Done,
+    Error,
+    Canceled,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Part {
+    pub index: usize,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub status: Status,
+    pub output: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub source_kind: String, // "file" | "url"
+    pub source: String,
+    pub media_path: Option<String>,
+    pub target_lang: String,
+    pub voice: String,
+    pub source_lang: Option<String>,
+    pub duration_ms: i64,
+    pub status: Status,
+    pub stage: String,
+    pub progress: f32,
+    pub error: Option<String>,
+    pub parts: Vec<Part>,
+    pub output: Option<String>,
+}
+
+pub fn root(base: &Path) -> PathBuf {
+    base.join("projects")
+}
+
+pub fn dir(base: &Path, id: &str) -> PathBuf {
+    root(base).join(id)
+}
+
+pub fn load(base: &Path, id: &str) -> Result<Project> {
+    Ok(serde_json::from_slice(&std::fs::read(dir(base, id).join("project.json"))?)?)
+}
+
+pub fn save(base: &Path, p: &Project) -> Result<()> {
+    let d = dir(base, &p.id);
+    std::fs::create_dir_all(&d)?;
+    let tmp = d.join("project.json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(p)?)?;
+    std::fs::rename(tmp, d.join("project.json"))?;
+    Ok(())
+}
+
+pub fn list(base: &Path) -> Vec<Project> {
+    let mut v: Vec<Project> = std::fs::read_dir(root(base))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| load(base, e.file_name().to_str()?).ok())
+        .collect();
+    v.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    v
+}

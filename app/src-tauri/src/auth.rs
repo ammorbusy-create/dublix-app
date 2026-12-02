@@ -1,0 +1,150 @@
+//! Dublix akkaunti (server) va maxfiy kalitlarni saqlash.
+use crate::config;
+use anyhow::{anyhow, bail, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const SERVICE: &str = "app.dublix.desktop";
+
+/// Kalitlar OS xavfsiz xotirasida (Windows Credential Manager / macOS Keychain).
+/// Ishlamasa, ilova papkasidagi faylga (shifrlangan ko'rinishda) yoziladi.
+pub struct Secrets {
+    fallback_dir: PathBuf,
+}
+
+impl Secrets {
+    pub fn new(dir: &Path) -> Self {
+        Self { fallback_dir: dir.to_path_buf() }
+    }
+    fn file(&self, name: &str) -> PathBuf {
+        self.fallback_dir.join(format!(".{name}.bin"))
+    }
+    fn xor(data: &[u8]) -> Vec<u8> {
+        const K: &[u8] = b"dublix-local-obfuscation-v1";
+        data.iter().enumerate().map(|(i, b)| b ^ K[i % K.len()]).collect()
+    }
+    pub fn get(&self, name: &str) -> Option<String> {
+        if let Ok(e) = keyring::Entry::new(SERVICE, name) {
+            if let Ok(v) = e.get_password() {
+                return Some(v);
+            }
+        }
+        std::fs::read(self.file(name)).ok().and_then(|b| String::from_utf8(Self::xor(&b)).ok())
+    }
+    pub fn set(&self, name: &str, value: &str) {
+        let ok = keyring::Entry::new(SERVICE, name).and_then(|e| e.set_password(value)).is_ok()
+            && self.get_keyring(name).as_deref() == Some(value);
+        if ok {
+            let _ = std::fs::remove_file(self.file(name));
+        } else {
+            let _ = std::fs::create_dir_all(&self.fallback_dir);
+            let _ = std::fs::write(self.file(name), Self::xor(value.as_bytes()));
+        }
+    }
+    fn get_keyring(&self, name: &str) -> Option<String> {
+        keyring::Entry::new(SERVICE, name).ok()?.get_password().ok()
+    }
+    pub fn delete(&self, name: &str) {
+        if let Ok(e) = keyring::Entry::new(SERVICE, name) {
+            let _ = e.delete_credential();
+        }
+        let _ = std::fs::remove_file(self.file(name));
+    }
+}
+
+pub fn device_id(dir: &Path) -> String {
+    let f = dir.join("device_id");
+    if let Ok(s) = std::fs::read_to_string(&f) {
+        if !s.trim().is_empty() {
+            return s.trim().to_string();
+        }
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&f, &id);
+    id
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SubStatus {
+    pub ok: bool,
+    pub allowed: bool,
+    pub username: Option<String>,
+    pub expires_at: i64,
+    pub plan: Option<String>,
+    pub reason: Option<String>,
+}
+
+fn http() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("Dublix/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("http")
+}
+
+fn api(path: &str) -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(b) = std::env::var("DUBLIX_API_BASE_OVERRIDE") {
+        return format!("{}{path}", b.trim_end_matches('/'));
+    }
+    format!("{}{path}", config::API_BASE.trim_end_matches('/'))
+}
+
+pub async fn login(username: &str, password: &str, device: &str) -> Result<(String, SubStatus)> {
+    let r = http()
+        .post(api("/api/login"))
+        .json(&json!({"username": username, "password": password, "device_id": device}))
+        .send()
+        .await
+        .map_err(|_| anyhow!("OFFLINE"))?;
+    let code = r.status().as_u16();
+    let v: Value = r.json().await.unwrap_or(Value::Null);
+    match code {
+        200 => {}
+        401 => bail!("BAD_CREDENTIALS"),
+        403 => bail!("BANNED"),
+        429 => bail!("TOO_MANY_ATTEMPTS"),
+        _ => bail!("SERVER_ERROR"),
+    }
+    let token = v.get("token").and_then(Value::as_str).ok_or_else(|| anyhow!("SERVER_ERROR"))?.to_string();
+    let st = SubStatus {
+        ok: true,
+        allowed: v.get("active").and_then(Value::as_bool).unwrap_or(false),
+        username: v.get("username").and_then(Value::as_str).map(String::from),
+        expires_at: v.get("expires_at").and_then(Value::as_i64).unwrap_or(0),
+        plan: v.get("plan").and_then(Value::as_str).map(String::from),
+        reason: None,
+    };
+    Ok((token, st))
+}
+
+/// Dublyajni boshlashdan oldin har safar chaqiriladi. Internet bo'lmasa — ruxsat yo'q.
+pub async fn check(token: &str) -> Result<SubStatus> {
+    let r = http().post(api("/api/check")).bearer_auth(token).send().await.map_err(|_| anyhow!("OFFLINE"))?;
+    let code = r.status().as_u16();
+    let v: Value = r.json().await.unwrap_or(Value::Null);
+    if code == 401 {
+        bail!("SESSION_EXPIRED");
+    }
+    if code == 403 {
+        bail!("BANNED");
+    }
+    if code != 200 {
+        bail!("SERVER_ERROR");
+    }
+    Ok(SubStatus {
+        ok: true,
+        allowed: v.get("allowed").and_then(Value::as_bool).unwrap_or(false),
+        username: v.get("username").and_then(Value::as_str).map(String::from),
+        expires_at: v.get("expires_at").and_then(Value::as_i64).unwrap_or(0),
+        plan: v.get("plan").and_then(Value::as_str).map(String::from),
+        reason: v.get("reason").and_then(Value::as_str).map(String::from),
+    })
+}
+
+pub async fn logout(token: &str) {
+    let _ = http().post(api("/api/logout")).bearer_auth(token).send().await;
+}

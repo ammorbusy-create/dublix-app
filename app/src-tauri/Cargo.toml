@@ -1,0 +1,53 @@
+[package]
+name = "dublix"
+version = "0.1.0"
+edition = "2021"
+description = "Dublix"
+
+[lib]
+name = "dublix_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "fs", "time", "macros", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+hound = "3.5"
+uuid = { version = "1", features = ["v4"] }
+anyhow = "1"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-23"] }
+realfft = "3.5"
+once_cell = "1"
+regex = "1"
+dirs = "6"
+futures-util = "0.3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# faqat sinov uchun: release tezligi + debug tekshiruvlari
+[profile.e2e]
+inherits = "release"
+debug-assertions = true
+lto = false
+codegen-units = 16
+strip = false
+panic = "unwind"

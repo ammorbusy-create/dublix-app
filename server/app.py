@@ -14,7 +14,8 @@ bot = Bot()
 
 
 def _client_key():
-    return request.headers.get("X-Forwarded-For", request.remote_addr or "?").split(",")[0].strip()
+    # PythonAnywhere proksisi haqiqiy IP'ni X-Real-IP da beradi (X-Forwarded-For ni mijoz soxtalashtira oladi)
+    return request.headers.get("X-Real-IP") or request.remote_addr or "?"
 
 
 def _bearer():
@@ -64,8 +65,8 @@ def check():
         return jsonify(allowed=False, reason="banned"), 403
     sub = _sub(user)
     if not sub["active"]:
-        return jsonify(allowed=False, reason="expired", **sub)
-    return jsonify(allowed=True, **sub)
+        return jsonify(allowed=False, reason="expired", username=user["username"], **sub)
+    return jsonify(allowed=True, username=user["username"], **sub)
 
 
 @app.post("/api/logout")

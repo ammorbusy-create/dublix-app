@@ -1,0 +1,31 @@
+// Release'da Windows konsol oynasi ochilmasin
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use dublix_lib::app::{self, AppState};
+use tauri::Manager;
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|a| {
+            let base = a.path().app_local_data_dir()?;
+            std::fs::create_dir_all(base.join("projects"))?;
+            app::recover(&base);
+            a.manage(AppState {
+                secrets: dublix_lib::auth::Secrets::new(&base),
+                base,
+                running: std::sync::Mutex::new(None),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app::auth_status, app::login, app::logout, app::app_info,
+            app::has_replicate_key, app::set_replicate_key, app::remove_replicate_key,
+            app::list_langs, app::list_voices, app::preview_voice,
+            app::list_projects, app::get_project, app::create_project, app::start_project,
+            app::cancel_project, app::running_project, app::delete_project, app::export_file,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Dublix ishga tushmadi");
+}

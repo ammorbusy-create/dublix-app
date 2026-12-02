@@ -53,11 +53,17 @@ CREATE INDEX IF NOT EXISTS idx_attempts ON login_attempts(key, ts);
 
 @contextmanager
 def conn():
-    c = sqlite3.connect(config.DB_PATH, timeout=15)
+    c = sqlite3.connect(config.DB_PATH, timeout=15, isolation_level=None)
+    c.execute("PRAGMA journal_mode=WAL")
     c.row_factory = sqlite3.Row
     try:
         yield c
-        c.commit()
+        if c.in_transaction:
+            c.commit()
+    except Exception:
+        if c.in_transaction:
+            c.rollback()
+        raise
     finally:
         c.close()
 
@@ -128,7 +134,7 @@ def create_session(user_id, device_id):
         )
         # qurilmalar limiti: eng eskilari o'chadi
         rows = c.execute(
-            "SELECT token_hash FROM sessions WHERE user_id=? ORDER BY last_seen DESC", (user_id,)
+            "SELECT token_hash FROM sessions WHERE user_id=? ORDER BY last_seen DESC, rowid DESC", (user_id,)
         ).fetchall()
         for r in rows[config.MAX_DEVICES:]:
             c.execute("DELETE FROM sessions WHERE token_hash=?", (r["token_hash"],))
@@ -184,16 +190,21 @@ def get_payment(pid):
 
 
 def decide_payment(pid, approve, admin_id):
-    """Faqat 'pending' holatdagi to'lovni hal qiladi. Qaytaradi: (payment, user_until) yoki None."""
+    """Faqat 'pending' holatdagi to'lovni hal qiladi (bir martadan ortiq emas). Qaytaradi: (payment, user_until) yoki None."""
     with conn() as c:
-        p = c.execute("SELECT * FROM payments WHERE id=?", (pid,)).fetchone()
-        if not p or p["status"] != "pending":
-            return None
-        c.execute(
-            "UPDATE payments SET status=?, decided_at=?, decided_by=? WHERE id=?",
+        c.execute("BEGIN IMMEDIATE")
+        changed = c.execute(
+            "UPDATE payments SET status=?, decided_at=?, decided_by=? WHERE id=? AND status='pending'",
             ("approved" if approve else "rejected", now(), admin_id, pid),
-        )
-    until = extend_subscription(p["user_id"], p["plan"]) if approve else None
+        ).rowcount
+        if not changed:
+            return None
+        p = c.execute("SELECT * FROM payments WHERE id=?", (pid,)).fetchone()
+        until = None
+        if approve:
+            row = c.execute("SELECT sub_until FROM users WHERE id=?", (p["user_id"],)).fetchone()
+            until = max(row["sub_until"], now()) + config.PLANS[p["plan"]]["days"] * 86400
+            c.execute("UPDATE users SET sub_until=?, plan=? WHERE id=?", (until, p["plan"], p["user_id"]))
     return p, until
 
 

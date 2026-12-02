@@ -6,3 +6,10 @@ node_modules/
 target/
 dist/
 *.log
+app/src-tauri/binaries/*
+!app/src-tauri/binaries/.gitkeep
+app/src-tauri/resources/*
+!app/src-tauri/resources/.gitkeep
+app/src-tauri/gen/
+app/dist/
+app/src-tauri/redist/

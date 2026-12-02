@@ -145,3 +145,17 @@ def test_device_limit_and_ban(env):
     assert client.post("/api/check", headers={"Authorization": f"Bearer {toks[2]}"}).status_code == 200
     db.set_banned("ali", True)
     assert client.post("/api/check", headers={"Authorization": f"Bearer {toks[2]}"}).status_code == 403
+
+
+def test_concurrent_approve_only_once(env):
+    import threading
+    client, tg = env
+    register(client, 1, "ali", "secret12")
+    u = db.get_user_by_name("ali")
+    pid = db.create_payment(u["id"], "week", "F")
+    res = []
+    ths = [threading.Thread(target=lambda: res.append(db.decide_payment(pid, True, 999))) for _ in range(8)]
+    [t.start() for t in ths]
+    [t.join() for t in ths]
+    assert sum(1 for r in res if r) == 1
+    assert abs(db.get_user_by_name("ali")["sub_until"] - (db.now() + 7 * 86400)) < 5
