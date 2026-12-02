@@ -76,6 +76,18 @@ jobs:
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dublix $TAG" --notes "Build ${GITHUB_RUN_NUMBER}" || true
           gh release upload "$TAG" $FILES -R "$GITHUB_REPOSITORY" --clobber
 
+      - name: Public repoga (dublix-releases) nusxalash
+        env:
+          PUBLIC_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'engineerammor/dublix-releases' }}
+        run: |
+          if [ -z "$PUBLIC_TOKEN" ]; then echo "RELEASE_TOKEN yo'q — public repoga nusxalanmadi"; exit 0; fi
+          cd src-tauri/target/release/bundle
+          FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null)
+          export GH_TOKEN="$PUBLIC_TOKEN"
+          gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file ../../../../../.github/release-notes.md || true
+          gh release upload "$TAG" $FILES -R "$PUBLIC_REPO" --clobber
+
       - name: Xato bo'lsa — log'ni Issue qilib ochish
         if: failure()
         run: |
