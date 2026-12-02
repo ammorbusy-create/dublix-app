@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 
 const ORT_VERSION = "1.23.2";
 const MODEL_SHA256 = "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b";
@@ -61,9 +62,14 @@ if (placeholder) {
   for (const n of ["ffmpeg", "yt-dlp"]) if (!fs.existsSync(target(n))) fs.writeFileSync(target(n), "");
   for (const n of ["vocals.onnx", ortName]) if (!fs.existsSync(path.join(res, n))) fs.writeFileSync(path.join(res, n), "");
 } else {
-  // ffmpeg (ffmpeg-static: Windows/macOS/Linux uchun tayyor build)
+  // ffmpeg: maqsad arxitektura uchun tayyor build (ffmpeg-static loyihasi relizlaridan)
   if (!fs.existsSync(target("ffmpeg")) || fs.statSync(target("ffmpeg")).size < 1000) {
-    fs.copyFileSync(require("ffmpeg-static"), target("ffmpeg"));
+    const plat = triple.includes("windows") ? "win32-x64" : triple.startsWith("aarch64-apple") ? "darwin-arm64"
+      : triple.startsWith("x86_64-apple") ? "darwin-x64" : triple.startsWith("aarch64") ? "linux-arm64" : "linux-x64";
+    const tag = require("ffmpeg-static/package.json")["ffmpeg-static"]["binary-release-tag"];
+    const r = await fetch(`https://github.com/eugeneware/ffmpeg-static/releases/download/${tag}/ffmpeg-${plat}.gz`, { redirect: "follow" });
+    if (!r.ok) throw new Error("ffmpeg yuklanmadi: " + r.status);
+    fs.writeFileSync(target("ffmpeg"), gunzipSync(Buffer.from(await r.arrayBuffer())));
     fs.chmodSync(target("ffmpeg"), 0o755);
   }
   // yt-dlp

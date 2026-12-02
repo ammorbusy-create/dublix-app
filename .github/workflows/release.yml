@@ -23,16 +23,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest      # Apple Silicon (M1/M2/M3/M4)
+          # Apple Silicon (M1–M4) uchun ham Intel Mac'da yig'iladi (kross-kompilyatsiya):
+          # GitHub'ning M-chipli runnerlari navbati juda uzun bo'lishi mumkin.
+          - os: macos-15-intel
             label: macOS-AppleSilicon
             bundle: dmg
+            target: aarch64-apple-darwin
           - os: windows-latest
             label: Windows
             bundle: nsis
-          - os: macos-15-intel    # Intel Mac
+            target: x86_64-pc-windows-msvc
+          - os: macos-15-intel
             label: macOS-Intel
             bundle: dmg
+            target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
+    env:
+      TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
     defaults:
       run:
         shell: bash
@@ -51,10 +58,13 @@ jobs:
           python-version: "3.12"
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
+          key: ${{ matrix.target }}
 
       - name: Versiya
         run: |
@@ -65,14 +75,14 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          { npm ci && npm run prepare-assets && npx tauri build --bundles ${{ matrix.bundle }}; } 2>&1 | tee ../build.log
+          { npm ci && npm run prepare-assets && npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}; } 2>&1 | tee ../build.log
 
       - name: Release'ga yuklash
         run: |
-          cd src-tauri/target/release/bundle
+          cd src-tauri/target/${{ matrix.target }}/release/bundle
           FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null || true)
           echo "$FILES"
-          [ -n "$FILES" ] || { echo "bundle topilmadi" | tee -a ../../../../../build.log; exit 1; }
+          [ -n "$FILES" ] || { echo "bundle topilmadi" | tee -a ../../../../../../build.log; exit 1; }
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dublix $TAG" --notes "Build ${GITHUB_RUN_NUMBER}" || true
           gh release upload "$TAG" $FILES -R "$GITHUB_REPOSITORY" --clobber
 
@@ -82,10 +92,10 @@ jobs:
           PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'engineerammor/dublix-releases' }}
         run: |
           if [ -z "$PUBLIC_TOKEN" ]; then echo "RELEASE_TOKEN yo'q — public repoga nusxalanmadi"; exit 0; fi
-          cd src-tauri/target/release/bundle
+          cd src-tauri/target/${{ matrix.target }}/release/bundle
           FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null)
           export GH_TOKEN="$PUBLIC_TOKEN"
-          gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file ../../../../../.github/release-notes.md || true
+          gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file "$GITHUB_WORKSPACE/.github/release-notes.md" || true
           gh release upload "$TAG" $FILES -R "$PUBLIC_REPO" --clobber
 
       - name: Xato bo'lsa — log'ni Issue qilib ochish
