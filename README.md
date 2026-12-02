@@ -25,22 +25,14 @@ assets/   Ikonka (SVG)
    6. Fon ovozi video bilan bir xil cho'ziladi. Hamma narsa FFmpeg bilan bitta partga yig'iladi.
 5. Tayyor partlar darhol ko'rsatiladi, oxirida hammasi bitta videoga ulanadi.
 
-## Bir martalik sozlash (GitHub)
-1. Kod uchun **private** repo (masalan `dublix`), tayyor fayllar uchun **public** repo (masalan `dublix-releases`, bo'sh, faqat README bilan) oching.
-2. **Fine-grained token** yarating: GitHub → Settings → Developer settings → Fine-grained tokens. Faqat `dublix-releases` repo uchun, ruxsati **Contents: Read and write**.
-3. Private repo → Settings → Secrets and variables → Actions:
-   - **Secret** `RELEASE_TOKEN` = yuqoridagi token
-   - **Variables:**
-     - `RELEASE_OWNER` = GitHub username'ingiz
-     - `RELEASE_REPO` = `dublix-releases`
-     - `DUBLIX_API_BASE` = `https://USERNAME.pythonanywhere.com`
-     - `DUBLIX_BOT_URL` = `https://t.me/SIZNING_BOT`
-4. Yangi versiya chiqarish:
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
-   Taxminan 20–30 daqiqada `dublix-releases` repo'ning **Releases** bo'limida `.exe` va `.dmg` fayllari paydo bo'ladi.
+## Yangi versiya chiqarish
+```bash
+git tag v0.1.1
+git push origin v0.1.1
+```
+GitHub Actions taxminan 20–30 daqiqada Windows `.exe` va macOS `.dmg` (Apple Silicon va Intel) fayllarini yasaydi va shu reponing **Releases** bo'limiga qo'yadi. Keyin fayllar public `dublix-releases` repoga ko'chiriladi. Build xato bersa, xato logi **Issues** bo'limida paydo bo'ladi.
+
+Server manzili va bot havolasi `.github/workflows/release.yml` faylidagi `env` bo'limida turadi. Ularni repo Variables'da (`DUBLIX_API_BASE`, `DUBLIX_BOT_URL`) ham berish mumkin.
 
 ## Lokal ishga tushirish (dasturchi uchun)
 ```bash

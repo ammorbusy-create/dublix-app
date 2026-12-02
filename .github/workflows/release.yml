@@ -1,7 +1,7 @@
-name: Build & Release
+name: Build
 
-# v0.1.0 kabi tag yuborilganda (yoki qo'lda) Windows .exe va macOS .dmg yasaladi
-# va PUBLIC releases repoga joylanadi (kod private repoda qoladi).
+# "v0.1.0" kabi tag yuborilganda Windows .exe va macOS .dmg yasaladi va shu (private) repoda Release'ga qo'yiladi.
+# Xato bo'lsa, log Issue sifatida ochiladi.
 on:
   push:
     tags: ["v*"]
@@ -9,6 +9,13 @@ on:
 
 permissions:
   contents: write
+  issues: write
+
+env:
+  # Ilova ulanadigan server va bot (maxfiy emas). Repo Variables'da bo'lsa, o'sha ishlatiladi.
+  DUBLIX_API_BASE: ${{ vars.DUBLIX_API_BASE || 'https://dublix.pythonanywhere.com' }}
+  DUBLIX_BOT_URL: ${{ vars.DUBLIX_BOT_URL || 'https://t.me/dublix_bot' }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
   build:
@@ -16,18 +23,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: macos-latest      # Apple Silicon (M1/M2/M3/M4)
+            label: macOS-AppleSilicon
+            bundle: dmg
           - os: windows-latest
             label: Windows
-          - os: macos-latest        # Apple Silicon (M1/M2/M3/M4)
-            label: macOS-AppleSilicon
-          - os: macos-15-intel      # Intel Mac
+            bundle: nsis
+          - os: macos-15-intel    # Intel Mac
             label: macOS-Intel
+            bundle: dmg
     runs-on: ${{ matrix.os }}
-    env:
-      DUBLIX_API_BASE: ${{ vars.DUBLIX_API_BASE }}
-      DUBLIX_BOT_URL: ${{ vars.DUBLIX_BOT_URL }}
     defaults:
       run:
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v4
@@ -48,40 +56,36 @@ jobs:
         with:
           workspaces: app/src-tauri
 
-      - name: Sozlamalar tekshiruvi
-        shell: bash
+      - name: Versiya
         run: |
-          if [ -z "$DUBLIX_API_BASE" ] || [ -z "$DUBLIX_BOT_URL" ]; then
-            echo "::error::Settings > Secrets and variables > Actions > Variables: DUBLIX_API_BASE va DUBLIX_BOT_URL ni kiriting"; exit 1
-          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.version='${V}'.split('-')[0];require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
 
-      - name: npm install
-        run: npm ci
-
-      - name: Ilova ichidagi fayllar (ffmpeg, yt-dlp, ONNX Runtime, model)
-        run: npm run prepare-assets
-
-      - name: Versiya (tag'dan)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
+      - name: Build
         run: |
-          V="${GITHUB_REF_NAME#v}"
-          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.version='$V';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          set -o pipefail
+          { npm ci && npm run prepare-assets && npx tauri build --bundles ${{ matrix.bundle }}; } 2>&1 | tee ../build.log
 
-      - name: Build va Release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        with:
-          projectPath: app
-          owner: ${{ vars.RELEASE_OWNER }}
-          repo: ${{ vars.RELEASE_REPO }}
-          tagName: ${{ github.ref_name }}
-          releaseName: "Dublix ${{ github.ref_name }}"
-          releaseBody: |
-            **Windows:** `Dublix_..._x64-setup.exe` ni yuklab oling va o'rnating.
-            **Mac (M1/M2/M3/M4):** `Dublix_..._aarch64.dmg` · **Mac (Intel):** `Dublix_..._x64.dmg`
+      - name: Release'ga yuklash
+        run: |
+          cd src-tauri/target/release/bundle
+          FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null || true)
+          echo "$FILES"
+          [ -n "$FILES" ] || { echo "bundle topilmadi" | tee -a ../../../../../build.log; exit 1; }
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Dublix $TAG" --notes "Build ${GITHUB_RUN_NUMBER}" || true
+          gh release upload "$TAG" $FILES -R "$GITHUB_REPOSITORY" --clobber
 
-            Mac'da birinchi ochishda: ilovani *Applications* ga torting → o'ng tugma → **Open** → **Open**.
-          releaseDraft: false
-          prerelease: false
+      - name: Xato bo'lsa — log'ni Issue qilib ochish
+        if: failure()
+        run: |
+          {
+            echo "**${{ matrix.label }}** · \`$TAG\` · run ${GITHUB_RUN_NUMBER}"
+            echo '```'
+            grep -nE "error|Error|ERROR|failed|panicked" ../build.log | tail -n 60 || true
+            echo '--- oxirgi qatorlar ---'
+            tail -n 120 ../build.log || true
+            echo '```'
+          } > ../issue.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Build xato: ${{ matrix.label }} ($TAG)" --body-file ../issue.md
