@@ -14,7 +14,7 @@ permissions:
 env:
   # Ilova ulanadigan server va bot (maxfiy emas). Repo Variables'da bo'lsa, o'sha ishlatiladi.
   DUBLIX_API_BASE: ${{ vars.DUBLIX_API_BASE || 'https://dublix.pythonanywhere.com' }}
-  DUBLIX_BOT_URL: ${{ vars.DUBLIX_BOT_URL || 'https://t.me/dublix_bot' }}
+  DUBLIX_BOT_URL: ${{ vars.DUBLIX_BOT_URL || 'https://t.me/dublix_uz_bot' }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
