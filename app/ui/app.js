@@ -307,7 +307,7 @@ function projectPage() {
     try { p = await invoke("get_project", { id: S.projectId }); } catch { return go("projects"); }
     const live = S.live[p.id] || {};
     const status = live.status || p.status;
-    const progress = live.progress != null ? live.progress : p.progress;
+    const progress = status === "done" ? 1 : (live.progress != null ? live.progress : p.progress);
     const stage = live.stage || p.stage;
     const parts = live.parts || p.parts;
     const running = status === "running";
