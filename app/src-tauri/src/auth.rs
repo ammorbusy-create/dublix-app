@@ -54,7 +54,18 @@ impl Secrets {
     }
 }
 
+/// Kompyuterning o'zgarmas raqami (Windows: MachineGuid, macOS: IOPlatformUUID, Linux: machine-id) asosida.
+/// Xom raqam serverga yuborilmaydi — faqat uning SHA-256 xeshi. Fayl nusxalab boshqa kompyuterga ko'chirib bo'lmaydi.
 pub fn device_id(dir: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let raw = machine_uid::get().ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| fallback_id(dir));
+    let mut h = Sha256::new();
+    h.update(b"dublix-device-v1:");
+    h.update(raw.trim().as_bytes());
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn fallback_id(dir: &Path) -> String {
     let f = dir.join("device_id");
     if let Ok(s) = std::fs::read_to_string(&f) {
         if !s.trim().is_empty() {
@@ -105,7 +116,9 @@ pub async fn login(username: &str, password: &str, device: &str) -> Result<(Stri
     match code {
         200 => {}
         401 => bail!("BAD_CREDENTIALS"),
+        403 if v.get("error").and_then(Value::as_str) == Some("device_limit") => bail!("DEVICE_LIMIT"),
         403 => bail!("BANNED"),
+        426 => bail!("OLD_APP"),
         429 => bail!("TOO_MANY_ATTEMPTS"),
         _ => bail!("SERVER_ERROR"),
     }
@@ -122,8 +135,14 @@ pub async fn login(username: &str, password: &str, device: &str) -> Result<(Stri
 }
 
 /// Dublyajni boshlashdan oldin har safar chaqiriladi. Internet bo'lmasa — ruxsat yo'q.
-pub async fn check(token: &str) -> Result<SubStatus> {
-    let r = http().post(api("/api/check")).bearer_auth(token).send().await.map_err(|_| anyhow!("OFFLINE"))?;
+pub async fn check(token: &str, device: &str) -> Result<SubStatus> {
+    let r = http()
+        .post(api("/api/check"))
+        .bearer_auth(token)
+        .header("X-Device-Id", device)
+        .send()
+        .await
+        .map_err(|_| anyhow!("OFFLINE"))?;
     let code = r.status().as_u16();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     if code == 401 {
@@ -147,4 +166,16 @@ pub async fn check(token: &str) -> Result<SubStatus> {
 
 pub async fn logout(token: &str) {
     let _ = http().post(api("/api/logout")).bearer_auth(token).send().await;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn device_id_is_stable_hash() {
+        let d = std::env::temp_dir();
+        let a = super::device_id(&d);
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(a, super::device_id(&d));
+    }
 }

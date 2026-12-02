@@ -24,6 +24,7 @@ ADMIN_FIELDS = {
     "price_week": ("💰 1 haftalik narx", "1 haftalik obuna narxini so'mda yozing (faqat raqam, masalan 20000):"),
     "price_month": ("💰 1 oylik narx", "1 oylik obuna narxini so'mda yozing (faqat raqam, masalan 50000):"),
     "price_quarter": ("💰 3 oylik narx", "3 oylik obuna narxini so'mda yozing (faqat raqam, masalan 100000):"),
+    "max_devices": ("💻 Kompyuterlar soni (1 akkaunt)", "Bitta akkaunt nechta kompyuterda ishlay olsin? Raqam yozing (masalan 1):"),
 }
 
 
@@ -68,6 +69,7 @@ def admin_text():
     lines.append(f"💳 Karta: <code>{db.card_number()}</code>")
     lines.append(f"👤 Egasi: {db.card_owner()}")
     lines.append(f"📞 Aloqa: {db.support_contact()}")
+    lines.append(f"💻 1 akkaunt = {db.max_devices()} ta kompyuter")
     for k, p in config.PLANS.items():
         lines.append(f"💰 {p['title']}: {money(db.plan_price(k))}")
     u, a, inc, pend = db.stats()
@@ -166,6 +168,13 @@ class Bot:
                 until = db.extend_subscription(u["id"], None, int(args[1]))
                 self.say(u["tg_id"], f"🎁 Hisobingizga {args[1]} kun obuna qo'shildi.\nAmal qilish: <b>{fmt_dt(until)}</b>")
                 return self.say(chat, f"✅ {u['username']}: obuna {fmt_dt(until)} gacha.")
+            if cmd == "/reset_device" and len(args) == 1:
+                u = db.get_user_by_name(args[0])
+                if not u:
+                    return self.say(chat, "Bunday username topilmadi.")
+                db.reset_devices(u["id"])
+                self.say(u["tg_id"], "🔄 Akkauntingiz kompyuterdan uzildi. Endi yangi kompyuterda kirishingiz mumkin.")
+                return self.say(chat, f"✅ {u['username']}: kompyuter bog'lanishi tozalandi. Keyingi kirgan kompyuterga bog'lanadi.")
             if cmd in ("/ban", "/unban") and len(args) == 1:
                 n = db.set_banned(args[0], cmd == "/ban")
                 return self.say(chat, "Bajarildi." if n else "Bunday username topilmadi.")
@@ -176,7 +185,8 @@ class Bot:
                 return self.say(
                     chat,
                     f"<b>{u['username']}</b> (tg: {u['tg_id']})\nObuna: "
-                    f"{fmt_dt(u['sub_until']) if u['sub_until'] > db.now() else 'yo‘q'}\nBlok: {'ha' if u['banned'] else 'yo‘q'}",
+                    f"{fmt_dt(u['sub_until']) if u['sub_until'] > db.now() else 'yo‘q'}\nBlok: {'ha' if u['banned'] else 'yo‘q'}\n"
+                    f"Kompyuter: {db.device_count(u['id'])}/{db.max_devices()}",
                 )
         self.say(chat, "Menyudan tanlang 👇", "menu")
 
@@ -319,7 +329,10 @@ class Bot:
 
     def admin_set(self, uid, chat, key, text):
         value = text.strip()
-        if key.startswith("price_"):
+        if key == "max_devices":
+            if not value.isdigit() or not (1 <= int(value) <= 10):
+                return self.say(chat, "❌ 1 dan 10 gacha raqam yozing yoki /cancel:")
+        elif key.startswith("price_"):
             digits = value.replace(" ", "").replace(",", "").replace(".", "")
             if not digits.isdigit() or not (1000 <= int(digits) <= 100_000_000):
                 return self.say(chat, "❌ Faqat raqam yozing (masalan 50000). Qayta yozing yoki /cancel:")
@@ -360,7 +373,9 @@ class Bot:
             sub = f"✅ faol, <b>{fmt_dt(u['sub_until'])}</b> gacha"
         else:
             sub = "❌ yo'q"
-        self.say(chat, f"👤 Username: <b>{u['username']}</b>\nObuna: {sub}", "menu")
+        pc = "✅ bog'langan" if db.device_count(u["id"]) else "hali bog'lanmagan (birinchi kirgan kompyuterga bog'lanadi)"
+        self.say(chat, f"👤 Username: <b>{u['username']}</b>\nObuna: {sub}\n💻 Kompyuter: {pc}\n\n"
+                       f"Kompyuterni almashtirsangiz, {db.support_contact()} ga yozing.", "menu")
 
     def show_help(self, msg, uid, chat):
         self.say(

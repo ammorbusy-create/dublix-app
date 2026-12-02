@@ -33,7 +33,9 @@ def login():
     j = request.get_json(silent=True) or {}
     username = str(j.get("username", "")).strip()
     password = str(j.get("password", ""))
-    device = str(j.get("device_id", ""))[:64] or "unknown"
+    device = str(j.get("device_id", "")).strip()[:128]
+    if len(device) < 16:
+        return jsonify(ok=False, error="old_app"), 426
     keys = [f"ip:{_client_key()}", f"u:{username.lower()}"]
     if any(db.too_many_attempts(k) for k in keys):
         return jsonify(ok=False, error="too_many_attempts"), 429
@@ -46,8 +48,20 @@ def login():
         return jsonify(ok=False, error="banned"), 403
     for k in keys:
         db.clear_attempts(k)
+    if not db.bind_device(user["id"], device):
+        notify_admins(f"⚠️ <b>{user['username']}</b> boshqa kompyuterdan kirishga urindi (rad etildi).\n"
+                      f"Agar kompyuterini almashtirgan bo'lsa: <code>/reset_device {user['username']}</code>")
+        return jsonify(ok=False, error="device_limit"), 403
     token = db.create_session(user["id"], device)
     return jsonify(ok=True, token=token, username=user["username"], **_sub(user))
+
+
+def notify_admins(text):
+    for a in config.ADMIN_IDS:
+        try:
+            bot.say(a, text)
+        except Exception as e:
+            print("admin xabari:", e)
 
 
 def _sub(user):
@@ -58,7 +72,7 @@ def _sub(user):
 @app.post("/api/check")
 def check():
     """Ilova dublyajni boshlashdan oldin har safar shuni chaqiradi."""
-    user = db.user_by_token(_bearer())
+    user = db.user_by_token(_bearer(), request.headers.get("X-Device-Id", ""))
     if not user:
         return jsonify(allowed=False, reason="invalid_token"), 401
     if user["banned"]:

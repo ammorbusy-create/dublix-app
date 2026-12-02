@@ -33,7 +33,7 @@ fn key(st: &AppState) -> R<String> {
 #[tauri::command]
 pub async fn auth_status(st: State<'_, AppState>) -> R<Value> {
     let Some(token) = st.secrets.get("session") else { return Ok(json!({"logged_in": false})) };
-    match auth::check(&token).await {
+    match auth::check(&token, &auth::device_id(&st.base)).await {
         Ok(s) => Ok(json!({"logged_in": true, "sub": s})),
         Err(err) if err.to_string() == "SESSION_EXPIRED" => {
             st.secrets.delete("session");
@@ -200,7 +200,12 @@ fn chrono_now() -> i64 {
 pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
     let rkey = key(&st)?;
     let token = st.secrets.get("session").ok_or("SESSION_EXPIRED")?;
-    let sub = auth::check(&token).await.map_err(e)?;
+    let sub = auth::check(&token, &auth::device_id(&st.base)).await.map_err(|x| {
+        if x.to_string() == "SESSION_EXPIRED" {
+            st.secrets.delete("session");
+        }
+        e(x)
+    })?;
     if !sub.allowed {
         return Err(format!("SUB_{}", sub.reason.unwrap_or_else(|| "expired".into()).to_uppercase()));
     }

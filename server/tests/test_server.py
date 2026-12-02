@@ -64,9 +64,9 @@ def test_full_flow(env):
     assert any(m == "deleteMessage" for m, _ in tg.calls)             # parol chatdan o'chirildi
 
     # obunasiz: ruxsat yo'q
-    r = client.post("/api/login", json={"username": "ALI_01", "password": "secret12", "device_id": "pc1"})
+    r = client.post("/api/login", json={"username": "ALI_01", "password": "secret12", "device_id": "pc1-aaaaaaaaaaaaaaaaaaaa"})
     tok = r.get_json()["token"]
-    h = {"Authorization": f"Bearer {tok}"}
+    h = {"Authorization": f"Bearer {tok}", "X-Device-Id": "pc1-aaaaaaaaaaaaaaaaaaaa"}
     assert client.post("/api/check", headers=h).get_json()["allowed"] is False
 
     # to'lov
@@ -127,24 +127,49 @@ def test_login_security(env):
     client, _ = env
     register(client, 1, "ali", "secret12")
     for _ in range(8):
-        assert client.post("/api/login", json={"username": "ali", "password": "x", "device_id": "d"}).status_code == 401
-    r = client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": "d"})
+        assert client.post("/api/login", json={"username": "ali", "password": "x", "device_id": "d-aaaaaaaaaaaaaaaaaaaa"}).status_code == 401
+    r = client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": "d-aaaaaaaaaaaaaaaaaaaa"})
     assert r.status_code == 429                                        # to'g'ri parol ham bloklangan
     assert client.post("/api/check").status_code == 401
     assert client.post("/tg/wrong", json={}).status_code == 404
     assert client.post("/tg/testsecret", json={}).status_code == 403   # header yo'q
 
 
-def test_device_limit_and_ban(env):
-    client, _ = env
+def test_account_bound_to_first_computer(env):
+    client, tg = env
+    with db.conn() as c:
+        c.execute("DELETE FROM settings")
+        c.execute("DELETE FROM devices")
     register(client, 1, "ali", "secret12")
-    toks = []
-    for d in ("a", "b", "c"):
-        toks.append(client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": d}).get_json()["token"])
-    assert client.post("/api/check", headers={"Authorization": f"Bearer {toks[0]}"}).status_code == 401  # eng eskisi chiqib ketdi
-    assert client.post("/api/check", headers={"Authorization": f"Bearer {toks[2]}"}).status_code == 200
+    login = lambda dev, pw="secret12": client.post("/api/login", json={"username": "ali", "password": pw, "device_id": dev})
+    A, B = "pc-A-" + "a" * 20, "pc-B-" + "b" * 20
+    assert login("short").status_code == 426                      # eski/soxta ilova
+    r = login(A)
+    assert r.status_code == 200
+    tok = r.get_json()["token"]
+    assert login(A).status_code == 200                            # o'sha kompyuter qayta kira oladi
+    r = login(B)
+    assert r.status_code == 403 and r.get_json()["error"] == "device_limit"   # boshqa kompyuter — yo'q
+    assert any("boshqa kompyuterdan" in (t or "") for t in tg.texts(999))      # adminga xabar
+    # token boshqa kompyuterga ko'chirilsa ham ishlamaydi
+    ok = lambda t, d: client.post("/api/check", headers={"Authorization": f"Bearer {t}", "X-Device-Id": d}).status_code
+    tok = login(A).get_json()["token"]
+    assert ok(tok, A) == 200
+    assert ok(tok, B) == 401
+    assert ok(tok, "") == 401
+    # admin kompyuterni tozalaydi -> yangi kompyuter bog'lanadi, eskisi chiqib ketadi
+    send(client, msg(999, "/reset_device ali"))
+    assert ok(tok, A) == 401
+    tokB = login(B).get_json()["token"]
+    assert ok(tokB, B) == 200
+    assert login(A).status_code == 403
+    # limitni 2 ga oshirish
+    db.set_setting("max_devices", "2")
+    assert login(A).status_code == 200
+    assert login("pc-C-" + "c" * 20).status_code == 403
+    # blok
     db.set_banned("ali", True)
-    assert client.post("/api/check", headers={"Authorization": f"Bearer {toks[2]}"}).status_code == 403
+    assert ok(tokB, B) == 403
 
 
 def test_concurrent_approve_only_once(env):

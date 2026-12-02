@@ -29,7 +29,7 @@ DB_PATH = os.environ.get("DB_PATH", str(Path(__file__).with_name("dublix.db")))
 CARD_NUMBER = os.environ.get("CARD_NUMBER", "0000 0000 0000 0000")
 CARD_OWNER = os.environ.get("CARD_OWNER", "ISM FAMILIYA")
 SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "@admin")
-MAX_DEVICES = int(os.environ.get("MAX_DEVICES", "2"))      # bitta akkaunt nechta kompyuterda
+MAX_DEVICES = int(os.environ.get("MAX_DEVICES", "1"))      # bitta akkaunt nechta kompyuterga bog'lanadi
 TZ_OFFSET_HOURS = 5                                         # Toshkent
 
 PLANS = {

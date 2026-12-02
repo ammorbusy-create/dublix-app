@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS login_attempts(
   ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attempts ON login_attempts(key, ts);
+CREATE TABLE IF NOT EXISTS devices(
+  user_id INTEGER NOT NULL,
+  device_id TEXT NOT NULL,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  PRIMARY KEY(user_id, device_id)
+);
 CREATE TABLE IF NOT EXISTS settings(
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -157,6 +164,36 @@ def _h(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def bind_device(user_id, device_id):
+    """Kompyuterni akkauntga bog'laydi. Limitdan oshsa — False (boshqa kompyuter)."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT 1 FROM devices WHERE user_id=? AND device_id=?", (user_id, device_id)).fetchone():
+            c.execute("UPDATE devices SET last_seen=? WHERE user_id=? AND device_id=?", (now(), user_id, device_id))
+            return True
+        n = c.execute("SELECT COUNT(*) n FROM devices WHERE user_id=?", (user_id,)).fetchone()["n"]
+        if n >= max_devices():
+            return False
+        c.execute("INSERT INTO devices(user_id,device_id,first_seen,last_seen) VALUES(?,?,?,?)", (user_id, device_id, now(), now()))
+        return True
+
+
+def device_count(user_id):
+    with conn() as c:
+        return c.execute("SELECT COUNT(*) n FROM devices WHERE user_id=?", (user_id,)).fetchone()["n"]
+
+
+def reset_devices(user_id):
+    with conn() as c:
+        c.execute("DELETE FROM devices WHERE user_id=?", (user_id,))
+        c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+
+
+def max_devices():
+    v = get_setting("max_devices")
+    return int(v) if v and v.isdigit() and int(v) > 0 else config.MAX_DEVICES
+
+
 def create_session(user_id, device_id):
     token = secrets.token_urlsafe(32)
     with conn() as c:
@@ -165,20 +202,18 @@ def create_session(user_id, device_id):
             "INSERT INTO sessions(token_hash,user_id,device_id,created_at,last_seen) VALUES(?,?,?,?,?)",
             (_h(token), user_id, device_id, now(), now()),
         )
-        # qurilmalar limiti: eng eskilari o'chadi
-        rows = c.execute(
-            "SELECT token_hash FROM sessions WHERE user_id=? ORDER BY last_seen DESC, rowid DESC", (user_id,)
-        ).fetchall()
-        for r in rows[config.MAX_DEVICES:]:
-            c.execute("DELETE FROM sessions WHERE token_hash=?", (r["token_hash"],))
     return token
 
 
-def user_by_token(token):
+def user_by_token(token, device_id=None):
+    """Token egasi. device_id berilsa, sessiya aynan shu kompyuterniki bo'lishi shart."""
     with conn() as c:
         row = c.execute(
-            "SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", (_h(token),)
+            "SELECT u.*, s.device_id AS session_device FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
+            (_h(token),),
         ).fetchone()
+        if row and device_id is not None and row["session_device"] != device_id:
+            return None
         if row:
             c.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now(), _h(token)))
         return row
