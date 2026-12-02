@@ -6,26 +6,26 @@ PythonAnywhere **bepul** tarifida ishlaydi. Bot webhook rejimida, shuning uchun 
 1. **@BotFather** da bot yarating, tokenni oling. O'z Telegram ID'ingizni **@userinfobot** dan bilib oling.
 2. PythonAnywhere'da **Bash console** oching:
    ```bash
-   git clone https://github.com/SIZNING_NOM/dublix.git   # private repo bo'lsa, token bilan
+   git clone https://github.com/engineerammor/dublix.git   # private repo bo'lsa, token bilan
    cd dublix/server
    python3 -m venv ~/venv && source ~/venv/bin/activate
    pip install -r requirements.txt
    cp .env.example .env && nano .env      # qiymatlarni to'ldiring
    ```
 3. **Web** bo'limi → *Add a new web app* → **Manual configuration** → Python 3.x.
-   - *Source code*: `/home/USERNAME/dublix/server`
-   - *Virtualenv*: `/home/USERNAME/venv`
+   - *Source code*: `/home/ammorby/dublix/server`
+   - *Virtualenv*: `/home/ammorby/venv`
    - *WSGI configuration file* ichini shunday qiling:
      ```python
      import sys
-     sys.path.insert(0, '/home/USERNAME/dublix/server')
+     sys.path.insert(0, '/home/ammorby/dublix/server')
      from app import application
      ```
-   - **Reload** tugmasini bosing. `https://USERNAME.pythonanywhere.com/api/ping` → `{"ok":true}` chiqishi kerak.
+   - **Reload** tugmasini bosing. `https://ammorby.pythonanywhere.com/api/ping` → `{"ok":true}` chiqishi kerak.
 4. Webhook'ni ulang (bir marta):
    ```bash
    cd ~/dublix/server && source ~/venv/bin/activate
-   python set_webhook.py https://USERNAME.pythonanywhere.com
+   python set_webhook.py https://ammorby.pythonanywhere.com
    ```
    `{"ok": true ...}` chiqsa tayyor. Botga `/start` yozib ko'ring.
 
