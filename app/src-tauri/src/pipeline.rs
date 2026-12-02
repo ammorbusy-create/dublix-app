@@ -168,9 +168,14 @@ async fn process_part(
     let part_len = plan.end_ms - plan.start_ms;
     let prog = |x: f32| base + span * x;
 
-    // a) part audiosi + vokal/fon ajratish
-    ctx.update(p, "separate", prog(0.0));
+    // a) part audiosi + vokal/fon ajratish (foydalanuvchi fonni xohlamasa — o'tkazib yuboriladi)
     let bg_path = work.join("background.wav");
+    if p.keep_background {
+        ctx.update(p, "separate", prog(0.0));
+    }
+    if !bg_path.exists() && !p.keep_background {
+        write_stereo(&bg_path, &vec![0.0; mixdown::ms_to_samples(part_len)], &vec![0.0; mixdown::ms_to_samples(part_len)])?;
+    }
     if !bg_path.exists() {
         let mix_wav = work.join("mix.wav");
         media::audio_wav(media_path, &mix_wav, plan.start_ms, part_len, 2).await?;

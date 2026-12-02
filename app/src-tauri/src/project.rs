@@ -33,6 +33,9 @@ pub struct Project {
     pub media_path: Option<String>,
     pub target_lang: String,
     pub voice: String,
+    /// Fon ovozi (musiqa, effektlar) saqlansinmi. Yo'q bo'lsa — faqat dublyaj ovozi, vokal ajratish o'tkazib yuboriladi.
+    #[serde(default = "yes")]
+    pub keep_background: bool,
     pub source_lang: Option<String>,
     pub duration_ms: i64,
     pub status: Status,
@@ -41,6 +44,10 @@ pub struct Project {
     pub error: Option<String>,
     pub parts: Vec<Part>,
     pub output: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub fn root(base: &Path) -> PathBuf {

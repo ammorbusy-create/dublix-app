@@ -41,6 +41,7 @@ export const DICT = {
     E_SESSION_EXPIRED: "Sessiya tugadi, qaytadan kiring", E_NO_REPLICATE_KEY: "Avval Replicate kalitini ulang",
     E_REPLICATE_KEY_INVALID: "Replicate kaliti noto‘g‘ri", E_REPLICATE_NO_CREDIT: "Replicate hisobingizda mablag‘ yetarli emas",
     E_BUSY: "Boshqa loyiha ishlayapti. Tugashini kuting", E_CANCELED: "To‘xtatildi", E_FILE_NOT_FOUND: "Fayl topilmadi", E_BAD_URL: "Link noto‘g‘ri",
+    keep_bg: "Fon ovozini saqlash", keep_bg_hint: "Musiqa va effektlar qoladi. O‘chirsangiz — faqat dublyaj ovozi bo‘ladi va jarayon tezroq tugaydi.", no_bg: "fonsiz",
     E_NETWORK: "Tarmoq xatosi", saved: "Saqlandi ✓", time_left: "Qolgan", minutes: "daq",
   },
   ru: {
@@ -85,6 +86,7 @@ export const DICT = {
     E_SESSION_EXPIRED: "Сессия истекла, войдите снова", E_NO_REPLICATE_KEY: "Сначала подключите ключ Replicate",
     E_REPLICATE_KEY_INVALID: "Неверный ключ Replicate", E_REPLICATE_NO_CREDIT: "Недостаточно средств на счёте Replicate",
     E_BUSY: "Идёт другой проект. Дождитесь завершения", E_CANCELED: "Остановлено", E_FILE_NOT_FOUND: "Файл не найден", E_BAD_URL: "Неверная ссылка",
+    keep_bg: "Сохранить фоновый звук", keep_bg_hint: "Музыка и эффекты останутся. Если выключить — будет только голос дубляжа, и обработка пройдёт быстрее.", no_bg: "без фона",
     E_NETWORK: "Ошибка сети", saved: "Сохранено ✓", time_left: "Осталось", minutes: "мин",
   },
   en: {
@@ -129,6 +131,7 @@ export const DICT = {
     E_SESSION_EXPIRED: "Session expired, please sign in again", E_NO_REPLICATE_KEY: "Connect your Replicate key first",
     E_REPLICATE_KEY_INVALID: "Invalid Replicate key", E_REPLICATE_NO_CREDIT: "Not enough credit on your Replicate account",
     E_BUSY: "Another project is running. Please wait", E_CANCELED: "Stopped", E_FILE_NOT_FOUND: "File not found", E_BAD_URL: "Invalid link",
+    keep_bg: "Keep background audio", keep_bg_hint: "Music and effects stay. Turn off for voice only — processing is faster.", no_bg: "no background",
     E_NETWORK: "Network error", saved: "Saved ✓", time_left: "Left", minutes: "min",
   },
 };

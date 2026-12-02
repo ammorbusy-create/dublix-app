@@ -8,7 +8,7 @@ async fn main() {
     let base = std::path::PathBuf::from(&a[1]);
     let p = project::Project {
         id: "e2e".into(), name: "Sinov video".into(), created_at: 0, source_kind: "file".into(), source: a[2].clone(),
-        media_path: None, target_lang: "uz".into(), voice: "Kore".into(), source_lang: None, duration_ms: 0,
+        media_path: None, target_lang: "uz".into(), voice: "Kore".into(), keep_background: std::env::var("KEEP_BG").map(|v| v != "0").unwrap_or(true), source_lang: None, duration_ms: 0,
         status: project::Status::Draft, stage: String::new(), progress: 0.0, error: None, parts: vec![], output: None,
     };
     if project::load(&base, "e2e").is_err() {

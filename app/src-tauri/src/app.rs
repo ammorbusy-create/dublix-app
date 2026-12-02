@@ -160,7 +160,7 @@ pub fn get_project(st: State<'_, AppState>, id: String) -> R<Project> {
 
 #[tauri::command]
 pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String, source: String,
-                      target_lang: String, voice: String) -> R<Project> {
+                      target_lang: String, voice: String, keep_background: Option<bool>) -> R<Project> {
     if langs::get(&target_lang).is_none() {
         return Err("BAD_LANG".into());
     }
@@ -183,6 +183,7 @@ pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String
     };
     let p = Project {
         id, name, created_at: chrono_now(), source_kind, source, media_path: None, target_lang, voice,
+        keep_background: keep_background.unwrap_or(true),
         source_lang: None, duration_ms: 0, status: Status::Draft, stage: String::new(), progress: 0.0,
         error: None, parts: vec![], output: None,
     };

@@ -11,7 +11,7 @@ const S = {
   auth: null, info: { bot_url: "#" }, hasKey: false,
   route: "projects", projectId: null,
   langs: [], voices: null, voicesErr: null,
-  draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz", voice: localStorage.getItem("voice") || "" },
+  draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz", voice: localStorage.getItem("voice") || "", keepBg: localStorage.getItem("keepBg") !== "0" },
   live: {}, running: null,
 };
 const t = (k) => (DICT[S.lang] && DICT[S.lang][k]) || DICT.en[k] || k;
@@ -266,7 +266,7 @@ function newPage() {
     if (!d.voice) return toast(t("select_voice"), true);
     startBtn.disabled = true; startBtn.textContent = t("starting");
     try {
-      const p = await invoke("create_project", { name: d.name, sourceKind: d.kind, source: d.kind === "file" ? d.file : d.url, targetLang: d.lang, voice: d.voice });
+      const p = await invoke("create_project", { name: d.name, sourceKind: d.kind, source: d.kind === "file" ? d.file : d.url, targetLang: d.lang, voice: d.voice, keepBackground: d.keepBg });
       try { await invoke("start_project", { id: p.id }); }
       catch (x) { handleStartError(x); go("project", p.id); return; }
       S.draft = { ...d, file: null, url: "", name: "" };
@@ -281,6 +281,9 @@ function newPage() {
       h("div", { class: "field", style: "margin:18px 0 0" }, h("label", {}, t("name")), nameInp)),
     h("div", { class: "card" }, h("h3", {}, t("dub_lang")), h("p", { class: "desc" }, t("dub_lang_hint")), langSel),
     h("div", { class: "card" }, h("h3", {}, t("voice")), h("p", { class: "desc" }, t("voice_hint")), vbox),
+    h("div", { class: "card" }, h("label", { class: "switch-row" },
+      h("div", { class: "grow" }, h("h3", {}, t("keep_bg")), h("p", { class: "desc", style: "margin:0" }, t("keep_bg_hint"))),
+      h("input", { type: "checkbox", class: "switch", checked: d.keepBg, onchange: (e) => { d.keepBg = e.target.checked; localStorage.setItem("keepBg", d.keepBg ? "1" : "0"); } }))),
     h("div", { class: "sticky-foot" }, startBtn));
   langSel.addEventListener("change", () => { if (audio) { audio.pause(); audio = null; } });
   return wrap;
@@ -296,7 +299,7 @@ function handleStartError(x) {
 }
 
 // ---------- loyiha sahifasi
-const STAGES = ["transcribe", "separate", "translate", "tts", "sync", "render"];
+const STAGES_ALL = ["transcribe", "separate", "translate", "tts", "sync", "render"];
 function projectPage() {
   const wrap = h("div", { class: "page" });
   const draw = async () => {
@@ -317,10 +320,11 @@ function projectPage() {
     if (!running) actions.append(h("button", { class: "btn ghost danger", onclick: () => modal({ title: t("delete_q"), text: t("delete_q2"),
       actions: [{ label: t("no") }, { label: t("delete"), cls: "primary", fn: async () => { await invoke("delete_project", { id: p.id }); go("projects"); } }] }) }, t("delete")));
 
+    const STAGES = p.keep_background === false ? STAGES_ALL.filter((x) => x !== "separate") : STAGES_ALL;
     const si = STAGES.indexOf(stage === "part_done" ? "render" : stage);
     const out = [];
     out.push(h("button", { class: "back", onclick: () => go("projects") }, svg(I.back, 16), t("back")));
-    out.push(head(p.name, `${langName(p.target_lang)} · ${p.voice}${p.duration_ms ? " · " + fmtTime(p.duration_ms) : ""}`, actions));
+    out.push(head(p.name, `${langName(p.target_lang)} · ${p.voice}${p.keep_background === false ? " · " + t("no_bg") : ""}${p.duration_ms ? " · " + fmtTime(p.duration_ms) : ""}`, actions));
 
     // umumiy holat
     out.push(h("div", { class: "card" },
