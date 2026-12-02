@@ -1,0 +1,229 @@
+import hashlib
+import secrets
+import sqlite3
+import time
+from contextlib import contextmanager
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tg_id INTEGER UNIQUE NOT NULL,
+  tg_username TEXT,
+  username TEXT UNIQUE COLLATE NOCASE NOT NULL,
+  pw_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  sub_until INTEGER NOT NULL DEFAULT 0,
+  plan TEXT,
+  banned INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sessions(
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  device_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payments(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  plan TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  photo_file_id TEXT,
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  decided_by INTEGER
+);
+CREATE TABLE IF NOT EXISTS tg_state(
+  tg_id INTEGER PRIMARY KEY,
+  state TEXT,
+  data TEXT
+);
+CREATE TABLE IF NOT EXISTS login_attempts(
+  key TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attempts ON login_attempts(key, ts);
+"""
+
+
+@contextmanager
+def conn():
+    c = sqlite3.connect(config.DB_PATH, timeout=15)
+    c.row_factory = sqlite3.Row
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+
+def init():
+    with conn() as c:
+        c.executescript(SCHEMA)
+
+
+def now():
+    return int(time.time())
+
+
+# ---------- foydalanuvchilar ----------
+def hash_pw(pw):
+    return generate_password_hash(pw, method="pbkdf2:sha256:600000")
+
+
+def get_user_by_tg(tg_id):
+    with conn() as c:
+        return c.execute("SELECT * FROM users WHERE tg_id=?", (tg_id,)).fetchone()
+
+
+def get_user_by_name(username):
+    with conn() as c:
+        return c.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+
+
+def create_user(tg_id, tg_username, username, password):
+    with conn() as c:
+        c.execute(
+            "INSERT INTO users(tg_id,tg_username,username,pw_hash,created_at) VALUES(?,?,?,?,?)",
+            (tg_id, tg_username, username, hash_pw(password), now()),
+        )
+
+
+def verify_password(user, password):
+    return check_password_hash(user["pw_hash"], password)
+
+
+def set_banned(username, banned):
+    with conn() as c:
+        return c.execute("UPDATE users SET banned=? WHERE username=?", (1 if banned else 0, username)).rowcount
+
+
+def extend_subscription(user_id, plan_key=None, days=None):
+    days = days if days is not None else config.PLANS[plan_key]["days"]
+    with conn() as c:
+        row = c.execute("SELECT sub_until FROM users WHERE id=?", (user_id,)).fetchone()
+        base = max(row["sub_until"], now())          # obuna tugamagan bo'lsa, ustiga qo'shiladi
+        until = base + days * 86400
+        c.execute("UPDATE users SET sub_until=?, plan=? WHERE id=?", (until, plan_key or "manual", user_id))
+        return until
+
+
+# ---------- sessiyalar ----------
+def _h(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_session(user_id, device_id):
+    token = secrets.token_urlsafe(32)
+    with conn() as c:
+        c.execute("DELETE FROM sessions WHERE user_id=? AND device_id=?", (user_id, device_id))
+        c.execute(
+            "INSERT INTO sessions(token_hash,user_id,device_id,created_at,last_seen) VALUES(?,?,?,?,?)",
+            (_h(token), user_id, device_id, now(), now()),
+        )
+        # qurilmalar limiti: eng eskilari o'chadi
+        rows = c.execute(
+            "SELECT token_hash FROM sessions WHERE user_id=? ORDER BY last_seen DESC", (user_id,)
+        ).fetchall()
+        for r in rows[config.MAX_DEVICES:]:
+            c.execute("DELETE FROM sessions WHERE token_hash=?", (r["token_hash"],))
+    return token
+
+
+def user_by_token(token):
+    with conn() as c:
+        row = c.execute(
+            "SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", (_h(token),)
+        ).fetchone()
+        if row:
+            c.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now(), _h(token)))
+        return row
+
+
+def delete_session(token):
+    with conn() as c:
+        c.execute("DELETE FROM sessions WHERE token_hash=?", (_h(token),))
+
+
+# ---------- login urinishlari (brute-force himoyasi) ----------
+def too_many_attempts(key, limit=8, window=900):
+    with conn() as c:
+        c.execute("DELETE FROM login_attempts WHERE ts<?", (now() - window,))
+        n = c.execute("SELECT COUNT(*) n FROM login_attempts WHERE key=?", (key,)).fetchone()["n"]
+        return n >= limit
+
+
+def add_attempt(key):
+    with conn() as c:
+        c.execute("INSERT INTO login_attempts(key,ts) VALUES(?,?)", (key, now()))
+
+
+def clear_attempts(key):
+    with conn() as c:
+        c.execute("DELETE FROM login_attempts WHERE key=?", (key,))
+
+
+# ---------- to'lovlar ----------
+def create_payment(user_id, plan_key, file_id):
+    with conn() as c:
+        cur = c.execute(
+            "INSERT INTO payments(user_id,plan,amount,photo_file_id,created_at) VALUES(?,?,?,?,?)",
+            (user_id, plan_key, config.PLANS[plan_key]["price"], file_id, now()),
+        )
+        return cur.lastrowid
+
+
+def get_payment(pid):
+    with conn() as c:
+        return c.execute("SELECT * FROM payments WHERE id=?", (pid,)).fetchone()
+
+
+def decide_payment(pid, approve, admin_id):
+    """Faqat 'pending' holatdagi to'lovni hal qiladi. Qaytaradi: (payment, user_until) yoki None."""
+    with conn() as c:
+        p = c.execute("SELECT * FROM payments WHERE id=?", (pid,)).fetchone()
+        if not p or p["status"] != "pending":
+            return None
+        c.execute(
+            "UPDATE payments SET status=?, decided_at=?, decided_by=? WHERE id=?",
+            ("approved" if approve else "rejected", now(), admin_id, pid),
+        )
+    until = extend_subscription(p["user_id"], p["plan"]) if approve else None
+    return p, until
+
+
+def pending_payments():
+    with conn() as c:
+        return c.execute(
+            "SELECT p.*, u.username FROM payments p JOIN users u ON u.id=p.user_id "
+            "WHERE p.status='pending' ORDER BY p.id"
+        ).fetchall()
+
+
+def stats():
+    with conn() as c:
+        users = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        active = c.execute("SELECT COUNT(*) n FROM users WHERE sub_until>?", (now(),)).fetchone()["n"]
+        income = c.execute("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE status='approved'").fetchone()["s"]
+        pend = c.execute("SELECT COUNT(*) n FROM payments WHERE status='pending'").fetchone()["n"]
+    return users, active, income, pend
+
+
+# ---------- bot holati ----------
+def get_state(tg_id):
+    with conn() as c:
+        r = c.execute("SELECT state,data FROM tg_state WHERE tg_id=?", (tg_id,)).fetchone()
+        return (r["state"], r["data"]) if r else (None, None)
+
+
+def set_state(tg_id, state, data=None):
+    with conn() as c:
+        if state is None:
+            c.execute("DELETE FROM tg_state WHERE tg_id=?", (tg_id,))
+        else:
+            c.execute("INSERT OR REPLACE INTO tg_state(tg_id,state,data) VALUES(?,?,?)", (tg_id, state, data))

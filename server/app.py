@@ -1,0 +1,92 @@
+"""Dublix server: ilova API'si + Telegram webhook. PythonAnywhere'da WSGI orqali ishlaydi."""
+import hmac
+
+from flask import Flask, jsonify, request
+
+import config
+import db
+from bot import Bot
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+db.init()
+bot = Bot()
+
+
+def _client_key():
+    return request.headers.get("X-Forwarded-For", request.remote_addr or "?").split(",")[0].strip()
+
+
+def _bearer():
+    h = request.headers.get("Authorization", "")
+    return h[7:] if h.startswith("Bearer ") else ""
+
+
+@app.get("/api/ping")
+def ping():
+    return jsonify(ok=True)
+
+
+@app.post("/api/login")
+def login():
+    j = request.get_json(silent=True) or {}
+    username = str(j.get("username", "")).strip()
+    password = str(j.get("password", ""))
+    device = str(j.get("device_id", ""))[:64] or "unknown"
+    keys = [f"ip:{_client_key()}", f"u:{username.lower()}"]
+    if any(db.too_many_attempts(k) for k in keys):
+        return jsonify(ok=False, error="too_many_attempts"), 429
+    user = db.get_user_by_name(username) if username else None
+    if not user or not db.verify_password(user, password):
+        for k in keys:
+            db.add_attempt(k)
+        return jsonify(ok=False, error="bad_credentials"), 401
+    if user["banned"]:
+        return jsonify(ok=False, error="banned"), 403
+    for k in keys:
+        db.clear_attempts(k)
+    token = db.create_session(user["id"], device)
+    return jsonify(ok=True, token=token, username=user["username"], **_sub(user))
+
+
+def _sub(user):
+    active = user["sub_until"] > db.now()
+    return {"active": active, "expires_at": user["sub_until"], "plan": user["plan"]}
+
+
+@app.post("/api/check")
+def check():
+    """Ilova dublyajni boshlashdan oldin har safar shuni chaqiradi."""
+    user = db.user_by_token(_bearer())
+    if not user:
+        return jsonify(allowed=False, reason="invalid_token"), 401
+    if user["banned"]:
+        return jsonify(allowed=False, reason="banned"), 403
+    sub = _sub(user)
+    if not sub["active"]:
+        return jsonify(allowed=False, reason="expired", **sub)
+    return jsonify(allowed=True, **sub)
+
+
+@app.post("/api/logout")
+def logout():
+    db.delete_session(_bearer())
+    return jsonify(ok=True)
+
+
+@app.post("/tg/<secret>")
+def telegram_webhook(secret):
+    if not hmac.compare_digest(secret, config.WEBHOOK_SECRET):
+        return "", 404
+    hdr = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(hdr, config.WEBHOOK_SECRET):
+        return "", 403
+    update = request.get_json(silent=True) or {}
+    try:
+        bot.handle(update)
+    except Exception as e:  # Telegram qayta-qayta yubormasligi uchun har doim 200
+        print("bot xatosi:", repr(e))
+    return "ok"
+
+
+application = app  # PythonAnywhere WSGI uchun
