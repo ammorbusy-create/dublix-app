@@ -1,29 +1,70 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Dublix",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "identifier": "app.dublix.desktop",
-  "build": { "frontendDist": "../dist" },
+  "build": {
+    "frontendDist": "../dist"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "label": "main", "title": "Dublix", "width": 1180, "height": 780, "minWidth": 980, "minHeight": 640, "center": true }
+      {
+        "label": "main",
+        "title": "Dublix",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 980,
+        "minHeight": 640,
+        "center": true
+      }
     ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: asset: http://asset.localhost; media-src 'self' asset: http://asset.localhost blob:; connect-src 'self' ipc: http://ipc.localhost",
-      "assetProtocol": { "enable": true, "scope": ["$APPLOCALDATA/projects/**", "$APPLOCALDATA/voices/**"] }
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPLOCALDATA/projects/**",
+          "$APPLOCALDATA/voices/**"
+        ]
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "dmg"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "externalBin": ["binaries/ffmpeg", "binaries/yt-dlp"],
-    "resources": { "resources/": "resources/" },
+    "targets": [
+      "nsis",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/ffmpeg",
+      "binaries/yt-dlp"
+    ],
+    "resources": {
+      "resources/": "resources/"
+    },
     "category": "Video",
-    "shortDescription": "Dublix — video dublyaj",
-    "copyright": "© Dublix",
-    "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Russian"] } },
-    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }
+    "shortDescription": "Dublix \u2014 video dublyaj",
+    "copyright": "\u00a9 Dublix",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Russian"
+        ]
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
   }
 }

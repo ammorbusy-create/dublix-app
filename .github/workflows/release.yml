@@ -1,10 +1,10 @@
 name: Build
 
-# "v0.1.0" kabi tag yuborilganda Windows .exe va macOS .dmg yasaladi va shu (private) repoda Release'ga qo'yiladi.
-# Xato bo'lsa, log Issue sifatida ochiladi.
+# "build" branch'ga push qilinganda Windows .exe va macOS .dmg yasaladi va shu (private) repoda
+# "v<versiya>" nomli Release'ga qo'yiladi (versiya: app/src-tauri/tauri.conf.json). Xato bo'lsa, log Issue bo'lib ochiladi.
 on:
   push:
-    tags: ["v*"]
+    branches: [build]
   workflow_dispatch:
 
 permissions:
@@ -58,10 +58,9 @@ jobs:
 
       - name: Versiya
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "VERSION=$V" >> "$GITHUB_ENV"
-          echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
-          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.version='${V}'.split('-')[0];require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          echo "TAG=v$V" >> "$GITHUB_ENV"
 
       - name: Build
         run: |
@@ -74,7 +73,7 @@ jobs:
           FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null || true)
           echo "$FILES"
           [ -n "$FILES" ] || { echo "bundle topilmadi" | tee -a ../../../../../build.log; exit 1; }
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Dublix $TAG" --notes "Build ${GITHUB_RUN_NUMBER}" || true
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dublix $TAG" --notes "Build ${GITHUB_RUN_NUMBER}" || true
           gh release upload "$TAG" $FILES -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Xato bo'lsa — log'ni Issue qilib ochish

@@ -26,9 +26,9 @@ assets/   Ikonka (SVG)
 5. Tayyor partlar darhol ko'rsatiladi, oxirida hammasi bitta videoga ulanadi.
 
 ## Yangi versiya chiqarish
+`app/src-tauri/tauri.conf.json` dagi `version` ni oshiring (masalan `0.1.1`), keyin:
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git push origin main:build
 ```
 GitHub Actions taxminan 20–30 daqiqada Windows `.exe` va macOS `.dmg` (Apple Silicon va Intel) fayllarini yasaydi va shu reponing **Releases** bo'limiga qo'yadi. Keyin fayllar public `dublix-releases` repoga ko'chiriladi. Build xato bersa, xato logi **Issues** bo'limida paydo bo'ladi.
 
