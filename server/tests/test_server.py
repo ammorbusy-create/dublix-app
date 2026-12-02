@@ -159,3 +159,47 @@ def test_concurrent_approve_only_once(env):
     [t.join() for t in ths]
     assert sum(1 for r in res if r) == 1
     assert abs(db.get_user_by_name("ali")["sub_until"] - (db.now() + 7 * 86400)) < 5
+
+
+def test_admin_panel_changes_card_and_prices(env):
+    client, tg = env
+    db.init()
+    with db.conn() as c:
+        c.execute("DELETE FROM settings")
+    cb = lambda uid, data: {"callback_query": {"id": "c", "from": {"id": uid}, "data": data,
+                                                "message": {"message_id": 9, "chat": {"id": uid}}}}
+    # admin menyusida tugma bor, oddiy userda yo'q
+    send(client, msg(999, "/start"))
+    send(client, msg(1, "/start"))
+    kb = lambda chat: [p.get("reply_markup") for m, p in tg.calls if p.get("chat_id") == chat and p.get("reply_markup")][-1]
+    assert any(b["text"] == "⚙️ Admin panel" for row in kb(999)["keyboard"] for b in row)
+    assert not any(b["text"] == "⚙️ Admin panel" for row in kb(1)["keyboard"] for b in row)
+
+    # begona odam o'zgartira olmaydi
+    send(client, cb(1, "adm:price_month"))
+    send(client, msg(1, "1000"))
+    assert db.plan_price("month") == 50_000
+
+    # admin: noto'g'ri qiymat rad etiladi, keyin to'g'risi saqlanadi
+    send(client, msg(999, "⚙️ Admin panel"))
+    send(client, cb(999, "adm:price_month"))
+    send(client, msg(999, "ellik ming"))
+    assert db.plan_price("month") == 50_000
+    send(client, msg(999, "65 000"))
+    assert db.plan_price("month") == 65_000
+    send(client, cb(999, "adm:card_number"))
+    send(client, msg(999, "9860123412341234"))
+    assert db.card_number() == "9860 1234 1234 1234"
+    send(client, cb(999, "adm:support"))
+    send(client, msg(999, "+998 90 123 45 67"))
+    assert db.support_contact() == "+998 90 123 45 67"
+
+    # foydalanuvchi yangi narx va kartani ko'radi, to'lov yangi narxda yoziladi
+    register(client, 1, "vali", "secret12")
+    send(client, msg(1, "💎 Obuna sotib olish"))
+    plans = [p["reply_markup"] for m, p in tg.calls if p.get("chat_id") == 1 and "inline_keyboard" in (p.get("reply_markup") or {})][-1]
+    assert any("65 000 so'm" in b["text"] for row in plans["inline_keyboard"] for b in row)
+    send(client, cb(1, "plan:month"))
+    assert any("9860 1234 1234 1234" in (t or "") and "65 000" in (t or "") for t in tg.texts(1))
+    send(client, msg(1, photo=[{"file_id": "F"}]))
+    assert db.pending_payments()[0]["amount"] == 65_000

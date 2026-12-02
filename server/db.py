@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS login_attempts(
   ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attempts ON login_attempts(key, ts);
+CREATE TABLE IF NOT EXISTS settings(
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 """
 
 
@@ -75,6 +79,35 @@ def init():
 
 def now():
     return int(time.time())
+
+
+# ---------- sozlamalar (Telegram admin panelidan o'zgartiriladi) ----------
+def get_setting(key, default=None):
+    with conn() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else default
+
+
+def set_setting(key, value):
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (key, str(value)))
+
+
+def card_number():
+    return get_setting("card_number", config.CARD_NUMBER)
+
+
+def card_owner():
+    return get_setting("card_owner", config.CARD_OWNER)
+
+
+def support_contact():
+    return get_setting("support", config.SUPPORT_CONTACT)
+
+
+def plan_price(plan_key):
+    v = get_setting(f"price_{plan_key}")
+    return int(v) if v and v.isdigit() else config.PLANS[plan_key]["price"]
 
 
 # ---------- foydalanuvchilar ----------
@@ -179,7 +212,7 @@ def create_payment(user_id, plan_key, file_id):
     with conn() as c:
         cur = c.execute(
             "INSERT INTO payments(user_id,plan,amount,photo_file_id,created_at) VALUES(?,?,?,?,?)",
-            (user_id, plan_key, config.PLANS[plan_key]["price"], file_id, now()),
+            (user_id, plan_key, plan_price(plan_key), file_id, now()),
         )
         return cur.lastrowid
 

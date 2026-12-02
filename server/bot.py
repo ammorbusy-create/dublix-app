@@ -14,6 +14,17 @@ BTN_REG = "🆕 Akkaunt ochish"
 BTN_BUY = "💎 Obuna sotib olish"
 BTN_ME = "👤 Mening akkauntim"
 BTN_HELP = "❓ Yordam"
+BTN_ADMIN = "⚙️ Admin panel"
+
+# admin panelida o'zgartiriladigan sozlamalar: kalit -> (nomi, so'rov matni)
+ADMIN_FIELDS = {
+    "card_number": ("💳 Karta raqami", "Yangi karta raqamini yozing (masalan 8600 1234 5678 9012):"),
+    "card_owner": ("👤 Karta egasi", "Karta egasining ism-familiyasini yozing:"),
+    "support": ("📞 Aloqa (telefon yoki @username)", "Foydalanuvchilar bog'lanadigan telefon raqam yoki @username yozing:"),
+    "price_week": ("💰 1 haftalik narx", "1 haftalik obuna narxini so'mda yozing (faqat raqam, masalan 20000):"),
+    "price_month": ("💰 1 oylik narx", "1 oylik obuna narxini so'mda yozing (faqat raqam, masalan 50000):"),
+    "price_quarter": ("💰 3 oylik narx", "3 oylik obuna narxini so'mda yozing (faqat raqam, masalan 100000):"),
+}
 
 
 class Telegram:
@@ -37,18 +48,37 @@ def money(n):
     return f"{n:,}".replace(",", " ") + " so'm"
 
 
-def main_menu():
-    return {
-        "keyboard": [[{"text": BTN_REG}, {"text": BTN_BUY}], [{"text": BTN_ME}, {"text": BTN_HELP}]],
-        "resize_keyboard": True,
-    }
+def main_menu(admin=False):
+    rows = [[{"text": BTN_REG}, {"text": BTN_BUY}], [{"text": BTN_ME}, {"text": BTN_HELP}]]
+    if admin:
+        rows.append([{"text": BTN_ADMIN}])
+    return {"keyboard": rows, "resize_keyboard": True}
 
 
 def plans_kb():
     rows = [
-        [{"text": f"{p['title']} — {money(p['price'])}", "callback_data": f"plan:{k}"}]
+        [{"text": f"{p['title']} — {money(db.plan_price(k))}", "callback_data": f"plan:{k}"}]
         for k, p in config.PLANS.items()
     ]
+    return {"inline_keyboard": rows}
+
+
+def admin_text():
+    lines = ["⚙️ <b>Admin panel</b>\n", "Hozirgi sozlamalar:"]
+    lines.append(f"💳 Karta: <code>{db.card_number()}</code>")
+    lines.append(f"👤 Egasi: {db.card_owner()}")
+    lines.append(f"📞 Aloqa: {db.support_contact()}")
+    for k, p in config.PLANS.items():
+        lines.append(f"💰 {p['title']}: {money(db.plan_price(k))}")
+    u, a, inc, pend = db.stats()
+    lines.append(f"\n📊 Foydalanuvchilar: {u} · Faol obuna: {a}\nKutilayotgan cheklar: {pend} · Tushum: {money(inc)}")
+    lines.append("\nO'zgartirish uchun tugmani bosing 👇")
+    return "\n".join(lines)
+
+
+def admin_kb():
+    rows = [[{"text": name, "callback_data": f"adm:{k}"}] for k, (name, _) in ADMIN_FIELDS.items()]
+    rows.append([{"text": "🧾 Kutilayotgan cheklar", "callback_data": "adm_pending"}])
     return {"inline_keyboard": rows}
 
 
@@ -59,6 +89,8 @@ class Bot:
     # ---------- yordamchi ----------
     def say(self, chat, text, kb=None):
         p = {"chat_id": chat, "text": text, "parse_mode": "HTML"}
+        if kb == "menu":
+            kb = main_menu(self.is_admin(chat))
         if kb:
             p["reply_markup"] = kb
         return self.tg.call("sendMessage", **p)
@@ -79,6 +111,9 @@ class Bot:
 
         if text.startswith("/"):
             return self.on_command(msg, uid, chat, text)
+        if text == BTN_ADMIN and self.is_admin(uid):
+            db.set_state(uid, None)
+            return self.say(chat, admin_text(), admin_kb())
         if text in (BTN_REG, BTN_BUY, BTN_ME, BTN_HELP):
             db.set_state(uid, None)
             return {BTN_REG: self.start_register, BTN_BUY: self.start_buy, BTN_ME: self.show_me, BTN_HELP: self.show_help}[
@@ -92,7 +127,9 @@ class Bot:
             return self.reg_password(msg, uid, chat, text, data)
         if state == "pay_wait_photo":
             return self.pay_photo(msg, uid, chat, data)
-        self.say(chat, "Menyudan kerakli bo'limni tanlang 👇", main_menu())
+        if state == "admin_set" and self.is_admin(uid):
+            return self.admin_set(uid, chat, data, text)
+        self.say(chat, "Menyudan kerakli bo'limni tanlang 👇", "menu")
 
     # ---------- buyruqlar ----------
     def on_command(self, msg, uid, chat, text):
@@ -104,12 +141,15 @@ class Bot:
                 chat,
                 "👋 <b>Dublix</b> botiga xush kelibsiz!\n\n"
                 "Bu yerda akkaunt ochasiz, obuna sotib olasiz va ilovaga shu akkaunt bilan kirasiz.",
-                main_menu(),
+                "menu",
             )
         if cmd == "/cancel":
             db.set_state(uid, None)
-            return self.say(chat, "Bekor qilindi.", main_menu())
+            return self.say(chat, "Bekor qilindi.", "menu")
         if self.is_admin(uid):
+            if cmd == "/admin":
+                db.set_state(uid, None)
+                return self.say(chat, admin_text(), admin_kb())
             if cmd == "/pending":
                 return self.admin_pending(chat)
             if cmd == "/stats":
@@ -138,13 +178,13 @@ class Bot:
                     f"<b>{u['username']}</b> (tg: {u['tg_id']})\nObuna: "
                     f"{fmt_dt(u['sub_until']) if u['sub_until'] > db.now() else 'yo‘q'}\nBlok: {'ha' if u['banned'] else 'yo‘q'}",
                 )
-        self.say(chat, "Menyudan tanlang 👇", main_menu())
+        self.say(chat, "Menyudan tanlang 👇", "menu")
 
     # ---------- ro'yxatdan o'tish ----------
     def start_register(self, msg, uid, chat):
         u = db.get_user_by_tg(uid)
         if u:
-            return self.say(chat, f"Sizda akkaunt bor: <b>{u['username']}</b>\nIlovaga shu bilan kiring.", main_menu())
+            return self.say(chat, f"Sizda akkaunt bor: <b>{u['username']}</b>\nIlovaga shu bilan kiring.", "menu")
         db.set_state(uid, "reg_username")
         self.say(
             chat,
@@ -167,20 +207,20 @@ class Bot:
             db.create_user(uid, msg["from"].get("username"), username, text)
         except Exception:
             db.set_state(uid, None)
-            return self.say(chat, "❌ Akkaunt ochib bo'lmadi (username band bo'lib qolgan bo'lishi mumkin). Qaytadan urinib ko'ring.", main_menu())
+            return self.say(chat, "❌ Akkaunt ochib bo'lmadi (username band bo'lib qolgan bo'lishi mumkin). Qaytadan urinib ko'ring.", "menu")
         db.set_state(uid, None)
         self.say(
             chat,
             f"✅ Akkaunt ochildi!\n\nUsername: <b>{username}</b>\n"
             "Parol xavfsizlik uchun chatdan o'chirildi, uni eslab qoling.\n\n"
             "Endi <b>💎 Obuna sotib olish</b> bo'limiga o'ting.",
-            main_menu(),
+            "menu",
         )
 
     # ---------- obuna ----------
     def start_buy(self, msg, uid, chat):
         if not db.get_user_by_tg(uid):
-            return self.say(chat, "Avval akkaunt oching: <b>🆕 Akkaunt ochish</b>", main_menu())
+            return self.say(chat, "Avval akkaunt oching: <b>🆕 Akkaunt ochish</b>", "menu")
         self.say(chat, "Tarifni tanlang (hammasida VIP dublyaj bor):", plans_kb())
 
     def on_callback(self, cb):
@@ -198,11 +238,20 @@ class Bot:
             db.set_state(uid, "pay_wait_photo", key)
             return self.say(
                 chat,
-                f"💎 <b>{plan['title']}</b> — <b>{money(plan['price'])}</b>\n\n"
-                f"Quyidagi kartaga pul o'tkazing:\n<code>{config.CARD_NUMBER}</code>\n{config.CARD_OWNER}\n\n"
+                f"💎 <b>{plan['title']}</b> — <b>{money(db.plan_price(key))}</b>\n\n"
+                f"Quyidagi kartaga pul o'tkazing:\n<code>{db.card_number()}</code>\n{db.card_owner()}\n\n"
                 "To'lovdan keyin <b>chek skrinshotini shu yerga yuboring</b> 📸\n"
                 "Hisobingiz 5 soat ichida faollashtiriladi.\n\nBekor qilish: /cancel",
             )
+
+        if data.startswith("adm:") and self.is_admin(uid):
+            key = data[4:]
+            if key in ADMIN_FIELDS:
+                db.set_state(uid, "admin_set", key)
+                return self.say(chat, ADMIN_FIELDS[key][1] + "\n\nBekor qilish: /cancel")
+            return
+        if data == "adm_pending" and self.is_admin(uid):
+            return self.admin_pending(chat)
 
         if data.startswith(("ok:", "no:")) and self.is_admin(uid):
             approve = data.startswith("ok:")
@@ -223,14 +272,14 @@ class Bot:
                 self.say(
                     u["tg_id"],
                     f"✅ To'lov tasdiqlandi!\nObuna <b>{fmt_dt(until)}</b> gacha faol.\nIlovaga kirib, dublyajni boshlashingiz mumkin.",
-                    main_menu(),
+                    "menu",
                 )
             else:
                 self.say(
                     u["tg_id"],
                     "❌ To'lovingiz tasdiqlanmadi (pul tushmagan).\n"
-                    f"Qayta chek yuborish uchun «{BTN_BUY}» ni bosing yoki {config.SUPPORT_CONTACT} ga yozing.",
-                    main_menu(),
+                    f"Qayta chek yuborish uchun «{BTN_BUY}» ni bosing yoki {db.support_contact()} ga yozing.",
+                    "menu",
                 )
 
     def pay_photo(self, msg, uid, chat, plan_key):
@@ -244,13 +293,13 @@ class Bot:
         user = db.get_user_by_tg(uid)
         if not user or plan_key not in config.PLANS:
             db.set_state(uid, None)
-            return self.say(chat, "Xatolik. Qaytadan boshlang.", main_menu())
+            return self.say(chat, "Xatolik. Qaytadan boshlang.", "menu")
         pid = db.create_payment(user["id"], plan_key, file_id)
         db.set_state(uid, None)
         self.say(
             chat,
             "✅ Chek qabul qilindi.\nHisobingiz <b>5 soat ichida</b> faollashtiriladi. Natija haqida xabar beramiz.",
-            main_menu(),
+            "menu",
         )
         plan = config.PLANS[plan_key]
         for admin in config.ADMIN_IDS:
@@ -259,7 +308,7 @@ class Bot:
                 chat_id=admin,
                 photo=file_id,
                 caption=f"💳 To'lov #{pid}\nUser: {user['username']} (@{user['tg_username'] or '-'})\n"
-                f"Tarif: {plan['title']} · {money(plan['price'])}",
+                f"Tarif: {plan['title']} · {money(db.plan_price(plan_key))}",
                 reply_markup={
                     "inline_keyboard": [
                         [{"text": "✅ Tasdiqlash", "callback_data": f"ok:{pid}"},
@@ -267,6 +316,25 @@ class Bot:
                     ]
                 },
             )
+
+    def admin_set(self, uid, chat, key, text):
+        value = text.strip()
+        if key.startswith("price_"):
+            digits = value.replace(" ", "").replace(",", "").replace(".", "")
+            if not digits.isdigit() or not (1000 <= int(digits) <= 100_000_000):
+                return self.say(chat, "❌ Faqat raqam yozing (masalan 50000). Qayta yozing yoki /cancel:")
+            value = str(int(digits))
+        elif key == "card_number":
+            digits = value.replace(" ", "")
+            if not digits.isdigit() or not (12 <= len(digits) <= 19):
+                return self.say(chat, "❌ Karta raqami 12–19 ta raqamdan iborat bo'lishi kerak. Qayta yozing yoki /cancel:")
+            value = " ".join(digits[i:i + 4] for i in range(0, len(digits), 4))
+        elif not (1 <= len(value) <= 100):
+            return self.say(chat, "❌ 1–100 belgi bo'lishi kerak. Qayta yozing yoki /cancel:")
+        db.set_setting(key, value)
+        db.set_state(uid, None)
+        self.say(chat, f"✅ Saqlandi: {ADMIN_FIELDS[key][0]}", "menu")
+        return self.say(chat, admin_text(), admin_kb())
 
     def admin_pending(self, chat):
         rows = db.pending_payments()
@@ -287,17 +355,17 @@ class Bot:
     def show_me(self, msg, uid, chat):
         u = db.get_user_by_tg(uid)
         if not u:
-            return self.say(chat, "Sizda akkaunt yo'q. <b>🆕 Akkaunt ochish</b> ni bosing.", main_menu())
+            return self.say(chat, "Sizda akkaunt yo'q. <b>🆕 Akkaunt ochish</b> ni bosing.", "menu")
         if u["sub_until"] > db.now():
             sub = f"✅ faol, <b>{fmt_dt(u['sub_until'])}</b> gacha"
         else:
             sub = "❌ yo'q"
-        self.say(chat, f"👤 Username: <b>{u['username']}</b>\nObuna: {sub}", main_menu())
+        self.say(chat, f"👤 Username: <b>{u['username']}</b>\nObuna: {sub}", "menu")
 
     def show_help(self, msg, uid, chat):
         self.say(
             chat,
             "1️⃣ Akkaunt oching\n2️⃣ Obuna sotib oling va chek yuboring\n3️⃣ Ilovaga username va parol bilan kiring\n\n"
-            f"Savol bo'lsa: {config.SUPPORT_CONTACT}",
-            main_menu(),
+            f"Savol bo'lsa: {db.support_contact()}",
+            "menu",
         )

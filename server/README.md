@@ -29,8 +29,14 @@ PythonAnywhere **bepul** tarifida ishlaydi. Bot webhook rejimida, shuning uchun 
    ```
    `{"ok": true ...}` chiqsa tayyor. Botga `/start` yozib ko'ring.
 
-## Admin buyruqlari (faqat ADMIN_IDS)
-`/pending` kutilayotgan cheklar · `/stats` statistika · `/user <username>` · `/grant <username> <kun>` qo'lda obuna · `/ban <username>` · `/unban <username>`
+## Admin panel (faqat ADMIN_IDS)
+Botda **⚙️ Admin panel** tugmasi bor (yoki `/admin`). U yerdan quyidagilarni o'zgartirasiz:
+- 💳 karta raqami, 👤 karta egasi, 📞 aloqa (telefon yoki @username)
+- 💰 1 haftalik / 1 oylik / 3 oylik narx
+
+O'zgarish darhol ishlaydi, serverga kirish shart emas. Panelda statistika va kutilayotgan cheklar ham ko'rinadi.
+
+Qo'shimcha buyruqlar: `/pending` kutilayotgan cheklar · `/stats` · `/user <username>` · `/grant <username> <kun>` qo'lda obuna · `/ban <username>` · `/unban <username>`
 
 Chek kelganda sizga rasm va ✅/❌ tugmalari keladi.
 

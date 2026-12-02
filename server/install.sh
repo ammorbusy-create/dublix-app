@@ -7,9 +7,9 @@ echo ""
 echo "=== Dublix server sozlamalari ==="
 read -rsp "1) BotFather bergan bot TOKEN (yozganingiz ko'rinmaydi, keyin Enter): " BOT_TOKEN; echo
 read -rp  "2) Sizning Telegram ID raqamingiz (@userinfobot dan): " ADMIN_IDS
-read -rp  "3) To'lov kartasi raqami (masalan 8600 1234 5678 9012): " CARD_NUMBER
-read -rp  "4) Karta egasining ismi familiyasi: " CARD_OWNER
-read -rp  "5) Yordam uchun Telegram username (masalan @ammor): " SUPPORT_CONTACT
+read -rp  "3) To'lov kartasi raqami (keyin botda o'zgartirsa bo'ladi): " CARD_NUMBER
+read -rp  "4) Karta egasining ismi familiyasi (keyin botda o'zgartirsa bo'ladi): " CARD_OWNER
+read -rp  "5) Aloqa: telefon yoki @username (keyin botda o'zgartirsa bo'ladi): " SUPPORT_CONTACT
 SECRET=$(python3 -c "import secrets;print(secrets.token_urlsafe(32).replace('-','_'))")
 cat > .env <<ENV
 BOT_TOKEN=$BOT_TOKEN
