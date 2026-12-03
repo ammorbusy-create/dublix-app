@@ -1,0 +1,64 @@
+# Dublix — loyiha holati (yangi chat uchun)
+
+Bu faylni yangi chatdagi Claude birinchi bo'lib o'qisin. Foydalanuvchi bilan **o'zbek tilida** gaplashiladi.
+
+## Nima bu
+**Dublix** — Windows va macOS uchun video dublyaj desktop ilovasi (Tauri 2: Rust yadro + vanilla JS interfeys).
+Foydalanuvchi o'z **Replicate API kaliti** bilan ishlaydi; obuna Telegram bot orqali sotiladi.
+Dizayn: oq-qora, minimal (ElevenLabs uslubida, lekin nusxa emas), interfeys tillari: o'zbek / rus / ingliz.
+
+## Repolar va havolalar
+- Kod (private): `engineerammor/dublix`
+- Yuklab olish (public): `engineerammor/dublix-releases` → **https://github.com/engineerammor/dublix-releases/releases/latest**
+- Server (bot + API): **https://ammorby.pythonanywhere.com** (PythonAnywhere bepul, web app + webhook)
+- Telegram bot: **@dublix_uz_bot** · Yangiliklar kanali: https://t.me/+ZQJXvVtell8xNTQ6
+- Joriy versiya: **v0.2.1** (uchala platforma, public sahifada)
+
+## Tuzilma
+```
+app/                 Desktop ilova
+  ui/                index.html, app.js, i18n.js (uz/ru/en), styles.css
+  src-tauri/src/     pipeline.rs (dublyaj jarayoni), models.rs (Replicate modellari), replicate.rs (HTTP, 429, log),
+                     separator.rs (MDX-Net ONNX vokal ajratish), timing.rs/timeline.rs (50/50 qoida), align.rs,
+                     split.rs (~5 daq partlar), manual.rs (qo'lda rejim prompti), auth.rs (login, qurilma ID),
+                     app.rs (Tauri buyruqlari, har akkaunt alohida papka), selftest.rs (--selftest)
+  scripts/           prepare-assets.mjs (ffmpeg, yt-dlp, ONNX Runtime 1.23.2, Kim_Vocal_2 modeli), build-mac.sh
+server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: server/tests
+.github/workflows/   release.yml (build), publish.yml (public'ga ko'chirish), release-notes.md
+assets/              ikonka (SVG), telegram/ (bot avatarlari)
+```
+
+## Dublyaj usuli (foydalanuvchiniki — o'zgartirilmaydi)
+1. To'liq SRT: `elevenlabs/scribe-v2` (so'z vaqtlari). 2. Video >6 daq bo'lsa ~5 daqiqalik partlar, kesish SRT segmenti oxirida.
+3. Har part navbat bilan: tarjima (`google/gemini-3.1-pro`, vaqtga mos) → TTS (`google/gemini-3.8-flash-tts`, to'liq matn) →
+   TTS'ni qayta scribe-v2 (so'z vaqtlari) → segmentlarga kesish → `f = TTS/slot`: 0.5<f≤1.5 faqat audio; aks holda
+   maqsad=(slot+TTS)/2, audio ham video ham shunga (50/50) → fon (MDX-Net) + ovoz + video yig'ish (FFmpeg). 4. Partlar ulanadi.
+
+## Rejimlar
+- **Avtomatik** — bitta ovoz. **Qo'lda** — tarjima prompti (ChatGPT/Gemini/Claude) va TTS (AI Studio/ElevenLabs) foydalanuvchi qiladi.
+- **PRO: har bir gapiruvchi o'z ovozida** (scribe diarize, har speakerga ovoz, navbat bilan TTS). Har rejimda "Fon ovozi saqlansinmi?".
+- Tariflar (botda o'zgartiriladi): Oddiy 20k/hafta, 50k/oy, 100k/3oy; PRO 50k/hafta, 200k/oy. Oddiy = 1–2 rejim, PRO = hammasi.
+
+## Muhim qarorlar
+- Akkaunt birinchi kirgan kompyuterga bog'lanadi (apparat ID); admin botda `/reset_device username`.
+- Har akkauntning loyihalari va Replicate kaliti alohida (`users/<username>/`).
+- Web/telefon versiya **qilinmaydi** (foydalanuvchi qarori) — faqat kompyuter.
+- Mac'da hardened runtime o'chirilgan (yt-dlp/ONNX kutubxonalari uchun). Ilovalar imzolanmagan — o'rnatish yo'riqnomasi release-notes.md da.
+
+## Yangi versiya chiqarish (Claude qiladi)
+1. `app/src-tauri/tauri.conf.json`, `Cargo.toml`, `package.json` da versiyani oshirish → `main` ga commit/push.
+2. `git push origin main:build` → GitHub uchala platformani yig'adi (Windows/Intel'da selftest), private Release'ga va
+   `RELEASE_TOKEN` orqali public `dublix-releases` ga joylaydi. Commit xabarida `[win]` — faqat Windows.
+3. Faqat qayta joylash: `git push origin main:publish`.
+- Build xatosi bo'lsa log **Issue** bo'lib ochiladi (Actions API sessiyadan yopiq — Issue/check-runs orqali kuzatiladi).
+- GitHub bepul daqiqalari: Mac daqiqasi 10× — keraksiz build qilmaslik, o'zgarishlarni yig'ib bitta versiyada chiqarish.
+- Server yangilash: `server/PYTHONANYWHERE_YANGILASH.txt` dagi bitta buyruq (PythonAnywhere Bash konsolida).
+
+## Sinov
+- Rust: `cd app/src-tauri && cargo test --lib` (32 test). Server: `cd server && python -m pytest -q tests` (12 test).
+- E2E (soxta Replicate bilan): `app/src-tauri/examples/e2e.rs` (MODE=auto|manual|pro).
+
+## Keyingi ish: taqdimot videosi
+Maqsad: Dublix'ni ko'rsatadigan demo/reklama video (GitHub README, Telegram kanal uchun) — "oldin/keyin" dublyaj namunasi,
+ilova interfeysi, 3 rejim. Ilova ekran rasmlari kerak bo'lsa: `app/ui` ni soxta `window.__TAURI__` bilan brauzerda ochib
+Playwright bilan suratga olish mumkin (avval shunday qilingan).
