@@ -5,7 +5,7 @@
 //! 4) hamma partlar bitta videoga ulanadi.
 use crate::{
     align, media, mixdown, models,
-    project::{self, Part, Project, Status},
+    project::{self, Part, Project, Speaker, Status, Waiting},
     replicate::Client,
     separator::Separator,
     split, srt, timeline,
@@ -42,6 +42,38 @@ impl Ctx {
 
 const TTS_CHUNK_CHARS: usize = 2500;
 
+/// Foydalanuvchidan javob kutilmoqda (xato emas): loyiha "waiting" holatiga o'tadi.
+pub const WAITING: &str = "WAITING";
+
+fn wait_for(ctx: &Ctx, p: &mut Project, kind: &str, part: Option<usize>) -> anyhow::Error {
+    p.waiting = Some(Waiting { kind: kind.into(), part });
+    p.status = Status::Waiting;
+    if let Some(i) = part {
+        if let Some(pt) = p.parts.get_mut(i) {
+            pt.status = Status::Waiting;
+        }
+    }
+    let stage = format!("wait_{kind}");
+    ctx.update(p, &stage, p.progress);
+    anyhow::anyhow!(WAITING)
+}
+
+pub fn part_dir(base: &Path, id: &str, i: usize) -> PathBuf {
+    project::dir(base, id).join("work").join(format!("p{:02}", i + 1))
+}
+
+/// Partning asl segmentlari (part boshiga nisbatan) — qo'lda rejim prompti uchun.
+pub fn part_segments(base: &Path, id: &str, i: usize) -> Result<Vec<srt::Seg>> {
+    Ok(serde_json::from_slice(&std::fs::read(part_dir(base, id, i).join("source_segs.json"))?)?)
+}
+
+/// Foydalanuvchi bergan audio (qo'lda rejim).
+pub fn manual_audio(work: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(work).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.file_stem().and_then(|s| s.to_str()) == Some("manual_audio")
+    })
+}
+
 pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     let mut p = project::load(&ctx.base, id)?;
     let dir = project::dir(&ctx.base, id);
@@ -49,6 +81,8 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     std::fs::create_dir_all(&work)?;
     p.status = Status::Running;
     p.error = None;
+    p.waiting = None;
+    let pro = p.mode == "pro";
 
     // ---------- 0. Manba ----------
     let media_path = match &p.media_path {
@@ -82,17 +116,21 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
 
     // ---------- 1. To'liq SRT ----------
     let full_srt = dir.join("source.srt");
-    let segs = if full_srt.exists() {
+    let full_json = dir.join("source.json");
+    let segs: Vec<srt::Seg> = if let Ok(b) = std::fs::read(&full_json) {
+        serde_json::from_slice(&b)?
+    } else if full_srt.exists() && !pro {
         srt::parse(&std::fs::read_to_string(&full_srt)?)
     } else {
         ctx.update(&mut p, "transcribe", 0.1);
         let mp3 = work.join("full.mp3");
         media::audio_for_stt(&media_path, &mp3, None, None).await?;
         ctx.check()?;
-        let t = models::transcribe(&ctx.client, &mp3, None).await?;
+        let t = models::transcribe(&ctx.client, &mp3, None, pro).await?;
         p.source_lang = t.language.clone();
         let segs = models::words_to_segments(&t.words);
         std::fs::write(&full_srt, srt::format(&segs))?;
+        std::fs::write(&full_json, serde_json::to_vec(&segs)?)?;
         segs
     };
     if segs.is_empty() {
@@ -108,7 +146,40 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
             .map(|(i, x)| Part { index: i, start_ms: x.start_ms, end_ms: x.end_ms, status: Status::Queued, output: None })
             .collect();
     }
+    for (i, plan) in plans.iter().enumerate() {
+        let d = work.join(format!("p{:02}", i + 1));
+        std::fs::create_dir_all(&d)?;
+        std::fs::write(d.join("source_segs.json"), serde_json::to_vec(&plan.segs)?)?;
+    }
     ctx.update(&mut p, "parts", 0.15);
+
+    // ---------- 2b. Pro: har bir speakerga ovoz ----------
+    if pro {
+        let speakers = collect_speakers(&segs);
+        let missing = speakers.iter().any(|s| !p.voices.contains_key(&s.id));
+        if missing || p.speakers.len() != speakers.len() {
+            ctx.update(&mut p, "samples", 0.15);
+            let sdir = dir.join("samples");
+            std::fs::create_dir_all(&sdir)?;
+            let mut out = Vec::new();
+            for sp in speakers {
+                let f = sdir.join(format!("{}.mp3", sanitize(&sp.id)));
+                if !f.exists() {
+                    if let Some(g) = pick_sample(&segs, &sp.id) {
+                        let start = format!("{:.3}", (g.start_ms - 150).max(0) as f64 / 1000.0);
+                        let len = format!("{:.3}", (g.end_ms - g.start_ms + 300) as f64 / 1000.0);
+                        let (m, o) = (media_path.to_string_lossy().to_string(), f.to_string_lossy().to_string());
+                        media::ffmpeg(&["-ss", &start, "-t", &len, "-i", &m, "-vn", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "128k", &o]).await?;
+                    }
+                }
+                out.push(Speaker { sample: f.exists().then(|| f.to_string_lossy().into()), ..sp });
+            }
+            p.speakers = out;
+            if p.speakers.iter().any(|s| !p.voices.contains_key(&s.id)) {
+                return Err(wait_for(ctx, &mut p, "voices", None));
+            }
+        }
+    }
 
     // ---------- 3. Har bir part navbat bilan ----------
     let n = plans.len();
@@ -119,6 +190,7 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
             continue;
         }
         p.parts[i].status = Status::Running;
+        p.status = Status::Running;
         let base_prog = 0.15 + 0.8 * i as f32 / n as f32;
         let span = 0.8 / n as f32;
         process_part(ctx, &mut p, i, plan, &media_path, &info, &work.join(format!("p{:02}", i + 1)), &out, &mut sep, base_prog, span)
@@ -144,6 +216,32 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Speakerlar ro'yxati (ko'p gapirganidan boshlab).
+fn collect_speakers(segs: &[srt::Seg]) -> Vec<Speaker> {
+    let mut m: std::collections::BTreeMap<String, (usize, i64)> = Default::default();
+    for g in segs {
+        let e = m.entry(g.speaker.clone().unwrap_or_else(|| "speaker_0".into())).or_default();
+        e.0 += 1;
+        e.1 += g.end_ms - g.start_ms;
+    }
+    let mut v: Vec<Speaker> = m
+        .into_iter()
+        .map(|(id, (lines, ms))| Speaker { id, sample: None, lines, seconds: ms as f32 / 1000.0 })
+        .collect();
+    v.sort_by(|a, b| b.seconds.partial_cmp(&a.seconds).unwrap());
+    v
+}
+
+/// Speakerning tinglash uchun eng mos gapi: ~6 soniyaga yaqin (2–12 s), bo'lmasa eng uzuni.
+fn pick_sample<'a>(segs: &'a [srt::Seg], id: &str) -> Option<&'a srt::Seg> {
+    let mine: Vec<&srt::Seg> = segs.iter().filter(|g| g.speaker.as_deref().unwrap_or("speaker_0") == id).collect();
+    mine.iter()
+        .filter(|g| (2000..=12000).contains(&(g.end_ms - g.start_ms)))
+        .min_by_key(|g| ((g.end_ms - g.start_ms) - 6000).abs())
+        .or_else(|| mine.iter().max_by_key(|g| g.end_ms - g.start_ms))
+        .copied()
+}
+
 fn sanitize(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     let t = t.trim_matches('_').chars().take(60).collect::<String>();
@@ -154,7 +252,7 @@ fn sanitize(s: &str) -> String {
 async fn process_part(
     ctx: &Ctx,
     p: &mut Project,
-    _i: usize,
+    i: usize,
     plan: &split::PartPlan,
     media_path: &Path,
     info: &media::Probe,
@@ -167,6 +265,39 @@ async fn process_part(
     std::fs::create_dir_all(work)?;
     let part_len = plan.end_ms - plan.start_ms;
     let prog = |x: f32| base + span * x;
+
+    // b) tarjima (vaqtga mos)
+    ctx.update(p, "translate", prog(0.25));
+    let tr_srt = work.join("translated.srt");
+    let mut tsegs: Vec<srt::Seg> = if tr_srt.exists() {
+        srt::parse(&std::fs::read_to_string(&tr_srt)?)
+    } else if p.mode == "manual" {
+        // 2-rejim: tarjimani foydalanuvchi tashqi AI'da qiladi
+        return Err(wait_for(ctx, p, "translation", Some(i)));
+    } else {
+        let texts = models::translate(&ctx.client, &plan.segs, &p.target_lang, p.source_lang.as_deref()).await?;
+        let v: Vec<srt::Seg> = plan
+            .segs
+            .iter()
+            .zip(texts)
+            .map(|(s, t)| srt::Seg { start_ms: s.start_ms, end_ms: s.end_ms, text: if t.trim().is_empty() { "…".into() } else { t }, speaker: s.speaker.clone() })
+            .collect();
+        std::fs::write(&tr_srt, srt::format(&v))?;
+        v
+    };
+    if tsegs.len() != plan.segs.len() {
+        bail!("tarjima segmentlari soni mos emas");
+    }
+    for (t, s) in tsegs.iter_mut().zip(&plan.segs) {
+        t.speaker = s.speaker.clone();
+    }
+    // 2-rejim: ovozni foydalanuvchi tashqi TTS'da yasab, faylni beradi
+    if p.mode == "manual" && manual_audio(work).is_none() {
+        return Err(wait_for(ctx, p, "audio", Some(i)));
+    }
+    ctx.check()?;
+
+
 
     // a) part audiosi + vokal/fon ajratish (foydalanuvchi fonni xohlamasa — o'tkazib yuboriladi)
     let bg_path = work.join("background.wav");
@@ -206,27 +337,6 @@ async fn process_part(
         let (bl, br) = res?;
         write_stereo(&bg_path, &bl, &br)?;
         let _ = std::fs::remove_file(&mix_wav);
-    }
-    ctx.check()?;
-
-    // b) tarjima (vaqtga mos)
-    ctx.update(p, "translate", prog(0.25));
-    let tr_srt = work.join("translated.srt");
-    let tsegs: Vec<srt::Seg> = if tr_srt.exists() {
-        srt::parse(&std::fs::read_to_string(&tr_srt)?)
-    } else {
-        let texts = models::translate(&ctx.client, &plan.segs, &p.target_lang, p.source_lang.as_deref()).await?;
-        let v: Vec<srt::Seg> = plan
-            .segs
-            .iter()
-            .zip(texts)
-            .map(|(s, t)| srt::Seg { start_ms: s.start_ms, end_ms: s.end_ms, text: if t.trim().is_empty() { "…".into() } else { t } })
-            .collect();
-        std::fs::write(&tr_srt, srt::format(&v))?;
-        v
-    };
-    if tsegs.len() != plan.segs.len() {
-        bail!("tarjima segmentlari soni mos emas");
     }
     ctx.check()?;
 
@@ -330,6 +440,9 @@ async fn process_part(
 }
 
 /// TTS -> qayta SRT (so'z vaqtlari) -> har bir tarjima segmenti uchun audio bo'lak (mono 44.1 kHz).
+///  * auto:   bitta ovoz, matn ~2500 belgilik guruhlarda
+///  * pro:    har bir speakerning gaplari jamlanib, o'z ovozida (navbat bilan, parallel emas)
+///  * manual: foydalanuvchi bergan audio fayl
 async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog: impl Fn(f32) -> f32) -> Result<Vec<Vec<f32>>> {
     let cache = work.join("clips.json");
     if let Ok(b) = std::fs::read(&cache) {
@@ -339,58 +452,129 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
             }
         }
     }
-    // matnni ~2500 belgilik guruhlarga (segment chegarasida) bo'lamiz
-    let mut groups: Vec<std::ops::Range<usize>> = vec![];
-    let mut start = 0;
-    let mut chars = 0;
-    for (k, s) in segs.iter().enumerate() {
-        if chars > 0 && chars + s.text.len() > TTS_CHUNK_CHARS {
-            groups.push(start..k);
-            start = k;
-            chars = 0;
-        }
-        chars += s.text.len() + 1;
-    }
-    groups.push(start..segs.len());
-
     let mut clips: Vec<Vec<f32>> = vec![vec![]; segs.len()];
-    let ng = groups.len();
-    for (gi, g) in groups.into_iter().enumerate() {
-        let texts: Vec<String> = segs[g.clone()].iter().map(|s| s.text.clone()).collect();
-        let raw = work.join(format!("tts_{gi}.audio"));
-        models::tts(&ctx.client, &texts.join("\n"), &p.voice, &p.target_lang, &raw).await?;
-        let wav = work.join(format!("tts_{gi}.wav"));
-        media::to_mono_wav(&raw, &wav).await?;
-        let pcm = mixdown::read_wav(&wav)?;
-        let audio_ms = pcm.len() as i64 * 1000 / mixdown::SAMPLE_RATE as i64;
-        ctx.check()?;
-        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((gi as f32 + 0.5) / ng as f32)}));
 
-        let mp3 = work.join(format!("tts_{gi}.mp3"));
-        media::wav_to_mp3(&wav, &mp3).await?;
-        let t = models::transcribe(&ctx.client, &mp3, Some(&p.target_lang)).await?;
-        let cuts = align::cut_points(&t.words, &texts, audio_ms);
-        for (k, c) in cuts.into_iter().enumerate() {
-            let idx = g.start + k;
-            match c {
-                Some((a, b)) => {
-                    let (a, b) = (mixdown::ms_to_samples(a).min(pcm.len()), mixdown::ms_to_samples(b).min(pcm.len()));
-                    clips[idx] = trim_silence(&pcm[a..b]);
-                }
+    if p.mode == "manual" {
+        let audio = manual_audio(work).ok_or_else(|| anyhow::anyhow!("audio fayl topilmadi"))?;
+        let idx: Vec<usize> = (0..segs.len()).collect();
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.3)}));
+        let (pcm, cuts) = cut_audio(ctx, p, segs, &idx, &audio, work, "manual").await?;
+        fill_with_gaps(&mut clips, &idx, &cuts, &pcm, segs);
+        let _ = std::fs::write(&cache, serde_json::to_vec(&clips)?);
+        return Ok(clips);
+    }
+
+    // ovoz bo'yicha guruhlar
+    let default_voice = if p.voice.is_empty() { p.voices.values().next().cloned().unwrap_or_else(|| "Kore".into()) } else { p.voice.clone() };
+    let mut by_voice: Vec<(String, Vec<usize>)> = vec![];
+    for (k, s) in segs.iter().enumerate() {
+        let v = if p.mode == "pro" {
+            s.speaker.as_ref().and_then(|sp| p.voices.get(sp)).cloned().unwrap_or_else(|| default_voice.clone())
+        } else {
+            default_voice.clone()
+        };
+        match by_voice.iter_mut().find(|(x, _)| *x == v) {
+            Some((_, list)) => list.push(k),
+            None => by_voice.push((v, vec![k])),
+        }
+    }
+    // har bir ovoz ichida ~2500 belgilik bo'laklar
+    let mut jobs: Vec<(String, Vec<usize>)> = vec![];
+    for (voice, idxs) in by_voice {
+        let mut cur: Vec<usize> = vec![];
+        let mut chars = 0;
+        for k in idxs {
+            if chars > 0 && chars + segs[k].text.len() > TTS_CHUNK_CHARS {
+                jobs.push((voice.clone(), std::mem::take(&mut cur)));
+                chars = 0;
+            }
+            chars += segs[k].text.len() + 1;
+            cur.push(k);
+        }
+        if !cur.is_empty() {
+            jobs.push((voice.clone(), cur));
+        }
+    }
+
+    let nj = jobs.len();
+    for (ji, (voice, idxs)) in jobs.into_iter().enumerate() {
+        let text: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
+        let raw = work.join(format!("tts_{ji}.audio"));
+        models::tts(&ctx.client, &text.join("\n"), &voice, &p.target_lang, &raw).await?;
+        ctx.check()?;
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((ji as f32 + 0.5) / nj as f32)}));
+        let (pcm, cuts) = cut_audio(ctx, p, segs, &idxs, &raw, work, &format!("tts_{ji}")).await?;
+        for (pos, &k) in idxs.iter().enumerate() {
+            match cuts[pos] {
+                Some((a, b)) => clips[k] = trim_silence(&pcm[a..b]),
                 None => {
                     // kesib bo'lmadi: shu segmentni alohida TTS qilamiz
-                    let one = work.join(format!("tts_{gi}_{k}.audio"));
-                    models::tts(&ctx.client, &segs[idx].text, &p.voice, &p.target_lang, &one).await?;
-                    let w1 = work.join(format!("tts_{gi}_{k}.wav"));
+                    let one = work.join(format!("tts_{ji}_{pos}.audio"));
+                    models::tts(&ctx.client, &segs[k].text, &voice, &p.target_lang, &one).await?;
+                    let w1 = work.join(format!("tts_{ji}_{pos}.wav"));
                     media::to_mono_wav(&one, &w1).await?;
-                    clips[idx] = trim_silence(&mixdown::read_wav(&w1)?);
+                    clips[k] = trim_silence(&mixdown::read_wav(&w1)?);
                 }
             }
         }
-        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((gi + 1) as f32 / ng as f32)}));
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((ji + 1) as f32 / nj as f32)}));
     }
     let _ = std::fs::write(&cache, serde_json::to_vec(&clips)?);
     Ok(clips)
+}
+
+/// Audio -> mono WAV -> scribe-v2 (so'z vaqtlari) -> har bir segment uchun namuna oralig'i.
+async fn cut_audio(
+    ctx: &Ctx,
+    p: &Project,
+    segs: &[srt::Seg],
+    idxs: &[usize],
+    raw: &Path,
+    work: &Path,
+    tag: &str,
+) -> Result<(Vec<f32>, Vec<Option<(usize, usize)>>)> {
+    let wav = work.join(format!("{tag}.wav"));
+    media::to_mono_wav(raw, &wav).await?;
+    let pcm = mixdown::read_wav(&wav)?;
+    let audio_ms = pcm.len() as i64 * 1000 / mixdown::SAMPLE_RATE as i64;
+    let mp3 = work.join(format!("{tag}.mp3"));
+    media::wav_to_mp3(&wav, &mp3).await?;
+    ctx.check()?;
+    let t = models::transcribe(&ctx.client, &mp3, Some(&p.target_lang), false).await?;
+    let texts: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
+    let cuts = align::cut_points(&t.words, &texts, audio_ms)
+        .into_iter()
+        .map(|c| c.map(|(a, b)| (mixdown::ms_to_samples(a).min(pcm.len()), mixdown::ms_to_samples(b).min(pcm.len()))))
+        .map(|c| c.filter(|(a, b)| b > a))
+        .collect();
+    Ok((pcm, cuts))
+}
+
+/// Qo'lda rejim: kesib bo'lmagan segmentlarni qo'shnilari orasidagi bo'shliqdan matn uzunligiga qarab olamiz.
+fn fill_with_gaps(clips: &mut [Vec<f32>], idxs: &[usize], cuts: &[Option<(usize, usize)>], pcm: &[f32], segs: &[srt::Seg]) {
+    let mut pos = 0;
+    while pos < idxs.len() {
+        if let Some((a, b)) = cuts[pos] {
+            clips[idxs[pos]] = trim_silence(&pcm[a..b]);
+            pos += 1;
+            continue;
+        }
+        let run_start = pos;
+        while pos < idxs.len() && cuts[pos].is_none() {
+            pos += 1;
+        }
+        let from = (0..run_start).rev().find_map(|q| cuts[q].map(|c| c.1)).unwrap_or(0);
+        let to = cuts.get(pos).copied().flatten().map(|c| c.0).unwrap_or(pcm.len()).max(from);
+        let weights: Vec<usize> = (run_start..pos).map(|q| segs[idxs[q]].text.chars().count().max(1)).collect();
+        let total: usize = weights.iter().sum();
+        let mut acc = 0;
+        for (w, q) in weights.iter().zip(run_start..pos) {
+            let a = from + (to - from) * acc / total;
+            acc += w;
+            let b = from + (to - from) * acc / total;
+            clips[idxs[q]] = trim_silence(&pcm[a..b]);
+        }
+    }
 }
 
 /// Bo'lak boshi/oxiridagi jimlikni olib tashlaydi (vaqt hisobini aniq qiladi).
@@ -444,6 +628,8 @@ pub fn friendly_error(e: &anyhow::Error) -> String {
         "REPLICATE_NO_CREDIT".into()
     } else if s.contains("CANCELED") {
         "CANCELED".into()
+    } else if s.ends_with(WAITING) {
+        WAITING.into()
     } else {
         s.chars().take(400).collect()
     }

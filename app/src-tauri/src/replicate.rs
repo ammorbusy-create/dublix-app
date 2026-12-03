@@ -18,6 +18,23 @@ fn base() -> String {
 pub struct Client {
     http: reqwest::Client,
     token: String,
+    schemas: std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Schema>>>>,
+}
+
+/// So'rov ko'p bo'lsa (429) yoki vaqtincha xato (5xx) bo'lsa kutib qayta urinish.
+const MAX_TRIES: u32 = 12;
+
+fn rate_wait(err: &anyhow::Error, attempt: u32) -> Option<Duration> {
+    let s = err.to_string();
+    if let Some(rest) = s.strip_prefix("RATE_LIMIT:") {
+        let secs: u64 = rest.trim().parse().unwrap_or(0);
+        let backoff = (5u64 << attempt.min(4)).min(60);
+        return Some(Duration::from_secs(secs.max(backoff).min(120)));
+    }
+    if s.starts_with("TEMPORARY:") {
+        return Some(Duration::from_secs((3u64 << attempt.min(4)).min(60)));
+    }
+    None
 }
 
 pub struct Schema {
@@ -68,15 +85,43 @@ impl Client {
             .connect_timeout(Duration::from_secs(20))
             .build()
             .expect("http");
-        Self { http, token: token.trim().to_string() }
+        Self { http, token: token.trim().to_string(), schemas: Default::default() }
     }
 
     fn auth(&self, r: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         r.bearer_auth(&self.token)
     }
 
+    /// So'rovni yuboradi; 429/5xx bo'lsa kutib, qayta yuboradi (navbat bilan — parallel emas).
+    async fn send(&self, make: impl Fn() -> reqwest::RequestBuilder) -> Result<Value> {
+        let mut attempt = 0;
+        loop {
+            let res = match make().send().await {
+                Ok(r) => Self::json(r).await,
+                Err(e) if e.is_timeout() || e.is_connect() => Err(anyhow!("TEMPORARY: {e}")),
+                Err(e) => Err(e.into()),
+            };
+            match res {
+                Err(e) if attempt + 1 < MAX_TRIES => match rate_wait(&e, attempt) {
+                    Some(d) => {
+                        tokio::time::sleep(d).await;
+                        attempt += 1;
+                    }
+                    None => return Err(e),
+                },
+                other => return other,
+            }
+        }
+    }
+
     async fn json(r: reqwest::Response) -> Result<Value> {
         let status = r.status();
+        let retry_after = r
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
         let text = r.text().await.unwrap_or_default();
         if !status.is_success() {
             let detail = serde_json::from_str::<Value>(&text)
@@ -86,6 +131,8 @@ impl Client {
             match status.as_u16() {
                 401 => bail!("REPLICATE_KEY_INVALID"),
                 402 => bail!("REPLICATE_NO_CREDIT: {detail}"),
+                429 => bail!("RATE_LIMIT:{retry_after}"),
+                500..=599 => bail!("TEMPORARY: Replicate {status}: {detail}"),
                 _ => bail!("Replicate {status}: {detail}"),
             }
         }
@@ -94,11 +141,22 @@ impl Client {
 
     /// Kalitni tekshirish.
     pub async fn account(&self) -> Result<Value> {
-        Self::json(self.auth(self.http.get(format!("{}/account", base()))).send().await?).await
+        self.send(|| self.auth(self.http.get(format!("{}/account", base())))).await
     }
 
-    pub async fn schema(&self, model: &str) -> Result<Schema> {
-        let v = Self::json(self.auth(self.http.get(format!("{}/models/{model}", base()))).send().await?).await?;
+    /// Model sxemasi (bir marta olinadi va eslab qolinadi).
+    pub async fn schema(&self, model: &str) -> Result<std::sync::Arc<Schema>> {
+        let mut cache = self.schemas.lock().await;
+        if let Some(s) = cache.get(model) {
+            return Ok(s.clone());
+        }
+        let s = std::sync::Arc::new(self.fetch_schema(model).await?);
+        cache.insert(model.to_string(), s.clone());
+        Ok(s)
+    }
+
+    async fn fetch_schema(&self, model: &str) -> Result<Schema> {
+        let v = self.send(|| self.auth(self.http.get(format!("{}/models/{model}", base())))).await?;
         let root = v.pointer("/latest_version/openapi_schema").cloned().ok_or_else(|| anyhow!("{model}: sxema yo'q"))?;
         let input = root.pointer("/components/schemas/Input").cloned().unwrap_or(Value::Null);
         let props = input.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -114,9 +172,16 @@ impl Client {
     pub async fn upload(&self, path: &Path, mime: &str) -> Result<String> {
         let bytes = tokio::fs::read(path).await.with_context(|| format!("{}", path.display()))?;
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string();
-        let part = reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str(mime)?;
-        let form = reqwest::multipart::Form::new().part("content", part);
-        let v = Self::json(self.auth(self.http.post(format!("{}/files", base()))).multipart(form).send().await?).await?;
+        let v = self
+            .send(|| {
+                let part = reqwest::multipart::Part::bytes(bytes.clone())
+                    .file_name(name.clone())
+                    .mime_str(mime)
+                    .expect("mime");
+                let form = reqwest::multipart::Form::new().part("content", part);
+                self.auth(self.http.post(format!("{}/files", base()))).multipart(form)
+            })
+            .await?;
         v.pointer("/urls/get").and_then(Value::as_str).map(String::from).ok_or_else(|| anyhow!("yuklash: URL yo'q"))
     }
 
@@ -131,7 +196,7 @@ impl Client {
                 Ok(v) => return Ok(v),
                 Err(e) => {
                     let s = e.to_string();
-                    if s.contains("REPLICATE_KEY_INVALID") || s.contains("REPLICATE_NO_CREDIT") || s.contains("422") {
+                    if s.contains("REPLICATE_KEY_INVALID") || s.contains("REPLICATE_NO_CREDIT") || s.contains("422") || s.contains("RATE_LIMIT") {
                         return Err(e);
                     }
                     last_err = Some(e);
@@ -142,13 +207,14 @@ impl Client {
     }
 
     async fn run_once(&self, model: &str, input: Value) -> Result<Value> {
-        let resp = self
-            .auth(self.http.post(format!("{}/models/{model}/predictions", base())))
-            .header("Prefer", "wait=60")
-            .json(&json!({ "input": input }))
-            .send()
+        let body = json!({ "input": input });
+        let mut p = self
+            .send(|| {
+                self.auth(self.http.post(format!("{}/models/{model}/predictions", base())))
+                    .header("Prefer", "wait=60")
+                    .json(&body)
+            })
             .await?;
-        let mut p = Self::json(resp).await?;
         let started = std::time::Instant::now();
         loop {
             match p.get("status").and_then(Value::as_str).unwrap_or("") {
@@ -168,7 +234,7 @@ impl Client {
                 .map(String::from)
                 .or_else(|| p.get("id").and_then(Value::as_str).map(|id| format!("{}/predictions/{id}", base())))
                 .ok_or_else(|| anyhow!("prediction id yo'q"))?;
-            p = Self::json(self.auth(self.http.get(url)).send().await?).await?;
+            p = self.send(|| self.auth(self.http.get(&url))).await?;
         }
     }
 
@@ -259,5 +325,19 @@ mod tests {
         assert_eq!(first_url(&json!({"meta": 1, "audio": "https://x/a.wav"})).unwrap(), "https://x/a.wav");
         assert_eq!(first_url(&json!(["https://x/b.mp3"])).unwrap(), "https://x/b.mp3");
         assert_eq!(base64_decode("U2Fsb20=").unwrap(), b"Salom");
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+
+    #[test]
+    fn waits_on_rate_limit_only() {
+        assert_eq!(rate_wait(&anyhow!("RATE_LIMIT:30"), 0), Some(Duration::from_secs(30)));
+        assert_eq!(rate_wait(&anyhow!("RATE_LIMIT:0"), 0), Some(Duration::from_secs(5)));
+        assert_eq!(rate_wait(&anyhow!("RATE_LIMIT:0"), 9), Some(Duration::from_secs(60)));
+        assert!(rate_wait(&anyhow!("TEMPORARY: 503"), 1).is_some());
+        assert!(rate_wait(&anyhow!("REPLICATE_KEY_INVALID"), 0).is_none());
     }
 }

@@ -12,6 +12,24 @@ pub enum Status {
     Done,
     Error,
     Canceled,
+    /// Foydalanuvchidan nimadir kutilmoqda (qo'lda tarjima/audio yoki speaker ovozlari)
+    Waiting,
+}
+
+/// Nima kutilyapti: "voices" (Pro: speakerlarga ovoz), "translation" yoki "audio" (Qo'lda rejim).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Waiting {
+    pub kind: String,
+    pub part: Option<usize>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Speaker {
+    pub id: String,
+    /// Asl videodan bitta gapi (tinglash uchun)
+    pub sample: Option<String>,
+    pub lines: usize,
+    pub seconds: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -36,6 +54,16 @@ pub struct Project {
     /// Fon ovozi (musiqa, effektlar) saqlansinmi. Yo'q bo'lsa — faqat dublyaj ovozi, vokal ajratish o'tkazib yuboriladi.
     #[serde(default = "yes")]
     pub keep_background: bool,
+    /// "auto" | "manual" | "pro"
+    #[serde(default = "auto_mode")]
+    pub mode: String,
+    /// Pro: speaker -> ovoz
+    #[serde(default)]
+    pub voices: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub speakers: Vec<Speaker>,
+    #[serde(default)]
+    pub waiting: Option<Waiting>,
     pub source_lang: Option<String>,
     pub duration_ms: i64,
     pub status: Status,
@@ -48,6 +76,10 @@ pub struct Project {
 
 fn yes() -> bool {
     true
+}
+
+fn auto_mode() -> String {
+    "auto".into()
 }
 
 pub fn root(base: &Path) -> PathBuf {

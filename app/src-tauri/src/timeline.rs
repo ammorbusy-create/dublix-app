@@ -71,7 +71,7 @@ mod tests {
     use super::*;
 
     fn s(a: i64, b: i64) -> Seg {
-        Seg { start_ms: a, end_ms: b, text: "t".into() }
+        Seg { start_ms: a, end_ms: b, text: "t".into(), speaker: None }
     }
 
     #[test]

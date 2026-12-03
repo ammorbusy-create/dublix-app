@@ -3,6 +3,7 @@ pub mod app;
 pub mod auth;
 pub mod config;
 pub mod langs;
+pub mod manual;
 pub mod media;
 pub mod mixdown;
 pub mod models;

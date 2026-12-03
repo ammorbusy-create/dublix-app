@@ -54,7 +54,7 @@ pub fn split(segs: &[Seg], total_ms: i64) -> Vec<PartPlan> {
 fn make(segs: &[Seg], a: usize, b: usize, start_ms: i64, end_ms: i64) -> PartPlan {
     let segs = segs[a..b]
         .iter()
-        .map(|s| Seg { start_ms: s.start_ms - start_ms, end_ms: s.end_ms - start_ms, text: s.text.clone() })
+        .map(|s| Seg { start_ms: s.start_ms - start_ms, end_ms: s.end_ms - start_ms, text: s.text.clone(), speaker: s.speaker.clone() })
         .collect();
     PartPlan { start_ms, end_ms, segs }
 }
@@ -67,7 +67,7 @@ mod tests {
         let mut v = vec![];
         let mut t = 1000;
         while t + seg_s * 1000 <= total_s * 1000 {
-            v.push(Seg { start_ms: t, end_ms: t + seg_s * 1000, text: "x".into() });
+            v.push(Seg { start_ms: t, end_ms: t + seg_s * 1000, text: "x".into(), speaker: None });
             t += seg_s * 1000 + 500;
         }
         (v, total_s * 1000)

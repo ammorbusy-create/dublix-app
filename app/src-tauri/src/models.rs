@@ -10,7 +10,7 @@ pub struct Transcript {
     pub language: Option<String>,
 }
 
-pub async fn transcribe(c: &Client, audio: &Path, lang: Option<&str>) -> Result<Transcript> {
+pub async fn transcribe(c: &Client, audio: &Path, lang: Option<&str>, diarize: bool) -> Result<Transcript> {
     let schema = c.schema(config::MODEL_STT).await?;
     let url = c.upload(audio, "audio/mpeg").await?;
     let mut input = Map::new();
@@ -32,10 +32,11 @@ pub async fn transcribe(c: &Client, audio: &Path, lang: Option<&str>) -> Result<
     if let Some(k) = schema.pick(&["timestamps_granularity", "timestamp_granularity"]) {
         input.insert(k, json!("word"));
     }
-    for k in ["diarize", "tag_audio_events"] {
-        if schema.has(k) {
-            input.insert(k.into(), json!(false));
-        }
+    if schema.has("diarize") {
+        input.insert("diarize".into(), json!(diarize));
+    }
+    if schema.has("tag_audio_events") {
+        input.insert("tag_audio_events".into(), json!(false));
     }
     let mut out = c.run(config::MODEL_STT, Value::Object(input)).await?;
     // natija fayl (URL) bo'lsa, ichini o'qiymiz
@@ -74,11 +75,11 @@ pub fn parse_words(v: &Value) -> Vec<Word> {
     let mut words = Vec::new();
     collect_words(v, &mut words);
     if !words.is_empty() {
-        let ms = words.iter().any(|w: &(String, f64, f64)| w.2 > 50_000.0) && words.iter().all(|w| w.2 > 10.0);
+        let ms = words.iter().any(|w: &RawWord| w.2 > 50_000.0) && words.iter().all(|w| w.2 > 10.0);
         let k = if ms { 1.0 } else { 1000.0 };
         let mut out: Vec<Word> = words
             .into_iter()
-            .map(|(t, a, b)| Word { text: t, start_ms: (a * k).round() as i64, end_ms: (b * k).round() as i64 })
+            .map(|(t, a, b, sp)| Word { text: t, start_ms: (a * k).round() as i64, end_ms: (b * k).round() as i64, speaker: sp })
             .collect();
         out.sort_by_key(|w| w.start_ms);
         return out;
@@ -102,13 +103,15 @@ pub fn parse_words(v: &Value) -> Vec<Word> {
             let a = g.start_ms + (dur * acc as f64 / total as f64) as i64;
             acc += t.chars().count().max(1);
             let b = g.start_ms + (dur * acc as f64 / total as f64) as i64;
-            out.push(Word { text: t.to_string(), start_ms: a, end_ms: b });
+            out.push(Word { text: t.to_string(), start_ms: a, end_ms: b, speaker: g.speaker.clone() });
         }
     }
     out
 }
 
-fn collect_words(v: &Value, out: &mut Vec<(String, f64, f64)>) {
+type RawWord = (String, f64, f64, Option<String>);
+
+fn collect_words(v: &Value, out: &mut Vec<RawWord>) {
     match v {
         Value::Object(o) => {
             if let Some(Value::Array(a)) = o.get("words") {
@@ -120,7 +123,11 @@ fn collect_words(v: &Value, out: &mut Vec<(String, f64, f64)>) {
                     let text = w.get("text").or_else(|| w.get("word")).and_then(Value::as_str).unwrap_or("").trim();
                     if let (Some(s), Some(e)) = (num(w.get("start")), num(w.get("end"))) {
                         if !text.is_empty() {
-                            out.push((text.to_string(), s, e.max(s)));
+                            let sp = w
+                                .get("speaker_id")
+                                .or_else(|| w.get("speaker"))
+                                .and_then(|x| x.as_str().map(String::from).or_else(|| x.as_i64().map(|n| format!("speaker_{n}"))));
+                            out.push((text.to_string(), s, e.max(s), sp));
                         }
                     }
                 }
@@ -141,7 +148,8 @@ fn collect_segments(v: &Value, out: &mut Vec<Seg>) {
     match v {
         Value::Object(o) => {
             if let (Some(s), Some(e), Some(t)) = (num(o.get("start")), num(o.get("end")), o.get("text").and_then(Value::as_str)) {
-                out.push(Seg { start_ms: (s * 1000.0) as i64, end_ms: (e * 1000.0) as i64, text: t.trim().into() });
+                let speaker = o.get("speaker_id").or_else(|| o.get("speaker")).and_then(|x| x.as_str()).map(String::from);
+                out.push(Seg { start_ms: (s * 1000.0) as i64, end_ms: (e * 1000.0) as i64, text: t.trim().into(), speaker });
                 return;
             }
             o.values().for_each(|x| collect_segments(x, out));
@@ -161,7 +169,7 @@ pub fn words_to_segments(words: &[Word]) -> Vec<Seg> {
     let flush = |cur: &mut Vec<&Word>, segs: &mut Vec<Seg>| {
         if let (Some(a), Some(b)) = (cur.first(), cur.last()) {
             let text = join_words(cur.iter().map(|w| w.text.as_str()));
-            segs.push(Seg { start_ms: a.start_ms, end_ms: b.end_ms.max(a.start_ms + 200), text });
+            segs.push(Seg { start_ms: a.start_ms, end_ms: b.end_ms.max(a.start_ms + 200), text, speaker: a.speaker.clone() });
         }
         cur.clear();
     };
@@ -174,6 +182,7 @@ pub fn words_to_segments(words: &[Word]) -> Vec<Seg> {
             let soft = last.text.ends_with([',', ';', ':', '،']);
             let long_enough = last.end_ms - cur[0].start_ms >= 1200;
             if gap >= PAUSE_MS
+                || w.speaker != last.speaker
                 || (ends_sentence && long_enough)
                 || dur > MAX_MS
                 || chars > MAX_CHARS

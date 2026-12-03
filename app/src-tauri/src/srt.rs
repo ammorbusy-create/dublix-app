@@ -1,11 +1,14 @@
 //! SRT o'qish va yozish.
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Seg {
     pub start_ms: i64,
     pub end_ms: i64,
     pub text: String,
+    /// Gapiruvchi (scribe-v2 diarizatsiyasi), masalan "speaker_0". SRT faylida saqlanmaydi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 fn parse_ts(s: &str) -> Option<i64> {
@@ -36,7 +39,7 @@ pub fn parse(src: &str) -> Vec<Seg> {
         if text.is_empty() || end_ms <= start_ms {
             continue;
         }
-        out.push(Seg { start_ms, end_ms, text });
+        out.push(Seg { start_ms, end_ms, text, speaker: None });
     }
     out
 }

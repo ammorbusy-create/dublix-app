@@ -31,6 +31,8 @@ fn main() {
             app::list_langs, app::list_voices, app::preview_voice,
             app::list_projects, app::get_project, app::create_project, app::start_project,
             app::cancel_project, app::running_project, app::delete_project, app::export_file,
+            app::manual_info, app::submit_translation, app::submit_audio, app::submit_voices,
+            app::open_url, app::open_path, app::reveal_path, app::pick_file, app::save_file,
         ])
         .run(tauri::generate_context!())
         .expect("Dublix ishga tushmadi");

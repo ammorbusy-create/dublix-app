@@ -6,6 +6,7 @@ pub struct Word {
     pub text: String,
     pub start_ms: i64,
     pub end_ms: i64,
+    pub speaker: Option<String>,
 }
 
 fn weight(s: &str) -> usize {
@@ -76,7 +77,7 @@ mod tests {
     use super::*;
 
     fn w(t: &str, a: i64, b: i64) -> Word {
-        Word { text: t.into(), start_ms: a, end_ms: b }
+        Word { text: t.into(), start_ms: a, end_ms: b, speaker: None }
     }
 
     #[test]

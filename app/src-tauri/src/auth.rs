@@ -86,6 +86,9 @@ pub struct SubStatus {
     pub expires_at: i64,
     pub plan: Option<String>,
     pub reason: Option<String>,
+    /// "basic" | "pro" | None
+    pub tier: Option<String>,
+    pub pro_expires_at: i64,
 }
 
 fn http() -> reqwest::Client {
@@ -130,6 +133,8 @@ pub async fn login(username: &str, password: &str, device: &str) -> Result<(Stri
         expires_at: v.get("expires_at").and_then(Value::as_i64).unwrap_or(0),
         plan: v.get("plan").and_then(Value::as_str).map(String::from),
         reason: None,
+        tier: v.get("tier").and_then(Value::as_str).map(String::from),
+        pro_expires_at: v.get("pro_expires_at").and_then(Value::as_i64).unwrap_or(0),
     };
     Ok((token, st))
 }
@@ -161,6 +166,8 @@ pub async fn check(token: &str, device: &str) -> Result<SubStatus> {
         expires_at: v.get("expires_at").and_then(Value::as_i64).unwrap_or(0),
         plan: v.get("plan").and_then(Value::as_str).map(String::from),
         reason: v.get("reason").and_then(Value::as_str).map(String::from),
+        tier: v.get("tier").and_then(Value::as_str).map(String::from),
+        pro_expires_at: v.get("pro_expires_at").and_then(Value::as_i64).unwrap_or(0),
     })
 }
 

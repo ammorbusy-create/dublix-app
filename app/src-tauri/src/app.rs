@@ -1,7 +1,7 @@
 //! Tauri buyruqlari (interfeys shu yerga murojaat qiladi).
 use crate::{
     auth::{self, Secrets},
-    config, langs, media, models,
+    config, langs, manual, media, models,
     pipeline::{self, Ctx},
     project::{self, Project, Status},
     replicate::Client,
@@ -12,6 +12,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 pub struct AppState {
     pub base: PathBuf,
@@ -160,9 +162,18 @@ pub fn get_project(st: State<'_, AppState>, id: String) -> R<Project> {
 
 #[tauri::command]
 pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String, source: String,
-                      target_lang: String, voice: String, keep_background: Option<bool>) -> R<Project> {
+                      target_lang: String, voice: Option<String>, keep_background: Option<bool>,
+                      mode: Option<String>) -> R<Project> {
     if langs::get(&target_lang).is_none() {
         return Err("BAD_LANG".into());
+    }
+    let mode = mode.unwrap_or_else(|| "auto".into());
+    if !["auto", "manual", "pro"].contains(&mode.as_str()) {
+        return Err("BAD_MODE".into());
+    }
+    let voice = voice.unwrap_or_default();
+    if mode == "auto" && voice.is_empty() {
+        return Err("NO_VOICE".into());
     }
     let source = source.trim().to_string();
     if source_kind == "url" && !(source.starts_with("http://") || source.starts_with("https://")) {
@@ -184,6 +195,7 @@ pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String
     let p = Project {
         id, name, created_at: chrono_now(), source_kind, source, media_path: None, target_lang, voice,
         keep_background: keep_background.unwrap_or(true),
+        mode, voices: Default::default(), speakers: vec![], waiting: None,
         source_lang: None, duration_ms: 0, status: Status::Draft, stage: String::new(), progress: 0.0,
         error: None, parts: vec![], output: None,
     };
@@ -208,6 +220,10 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
     })?;
     if !sub.allowed {
         return Err(format!("SUB_{}", sub.reason.unwrap_or_else(|| "expired".into()).to_uppercase()));
+    }
+    let mode = project::load(&st.base, &id).map_err(e)?.mode;
+    if mode == "pro" && sub.tier.as_deref() != Some("pro") {
+        return Err("PRO_REQUIRED".into());
     }
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -237,6 +253,15 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
         if let Ok(mut p) = project::load(&base, &id) {
             if let Err(err) = &result {
                 let msg = pipeline::friendly_error(err);
+                if msg == pipeline::WAITING {
+                    // foydalanuvchi javobini kutyapmiz — pipeline holatni o'zi saqlagan
+                    let _ = app2.emit("progress", json!({"id": id, "stage": p.stage, "progress": p.progress, "status": p.status,
+                                                          "parts": p.parts, "waiting": p.waiting, "final": true}));
+                    if let Some(s) = app2.try_state::<AppState>() {
+                        *s.running.lock().unwrap() = None;
+                    }
+                    return;
+                }
                 p.status = if msg == "CANCELED" { Status::Canceled } else { Status::Error };
                 p.error = Some(msg);
                 for part in p.parts.iter_mut() {
@@ -299,5 +324,114 @@ pub fn recover(base: &std::path::Path) {
             }
             let _ = project::save(base, &p);
         }
+    }
+}
+
+// ------------------------------------------------------------ 2-rejim (Qo'lda)
+/// Kutilayotgan part uchun tarjima prompti va (tarjima bo'lsa) TTS matni.
+#[tauri::command]
+pub fn manual_info(st: State<'_, AppState>, id: String) -> R<Value> {
+    let p = project::load(&st.base, &id).map_err(e)?;
+    let Some(w) = p.waiting.clone() else { return Ok(json!(null)) };
+    let Some(part) = w.part else { return Ok(json!({"kind": w.kind})) };
+    let segs = pipeline::part_segments(&st.base, &id, part).map_err(e)?;
+    let mut out = json!({"kind": w.kind, "part": part, "count": segs.len(),
+                         "prompt": manual::translation_prompt(&p.target_lang, &segs)});
+    let tr = pipeline::part_dir(&st.base, &id, part).join("translated.srt");
+    if let Ok(t) = std::fs::read_to_string(&tr) {
+        out["tts_text"] = json!(manual::tts_text(&crate::srt::parse(&t)));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn submit_translation(st: State<'_, AppState>, id: String, part: usize, text: String) -> R<Value> {
+    let segs = pipeline::part_segments(&st.base, &id, part).map_err(e)?;
+    let texts = manual::parse_translation(&text, segs.len())?;
+    let tr: Vec<crate::srt::Seg> = segs
+        .iter()
+        .zip(texts)
+        .map(|(s, t)| crate::srt::Seg { start_ms: s.start_ms, end_ms: s.end_ms, text: t, speaker: None })
+        .collect();
+    let d = pipeline::part_dir(&st.base, &id, part);
+    std::fs::write(d.join("translated.srt"), crate::srt::format(&tr)).map_err(e)?;
+    let _ = std::fs::remove_file(d.join("clips.json"));
+    let mut p = project::load(&st.base, &id).map_err(e)?;
+    p.waiting = Some(project::Waiting { kind: "audio".into(), part: Some(part) });
+    p.stage = "wait_audio".into();
+    project::save(&st.base, &p).map_err(e)?;
+    Ok(json!({"tts_text": manual::tts_text(&tr)}))
+}
+
+#[tauri::command]
+pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: String) -> R<()> {
+    let src = std::path::Path::new(&path);
+    if !src.exists() {
+        return Err("FILE_NOT_FOUND".into());
+    }
+    let ext = src.extension().and_then(|x| x.to_str()).unwrap_or("audio").to_lowercase();
+    let d = pipeline::part_dir(&st.base, &id, part);
+    if let Some(old) = pipeline::manual_audio(&d) {
+        let _ = std::fs::remove_file(old);
+    }
+    let _ = std::fs::remove_file(d.join("clips.json"));
+    std::fs::copy(src, d.join(format!("manual_audio.{ext}"))).map_err(e)?;
+    Ok(())
+}
+
+// ------------------------------------------------------------ 3-rejim (Pro)
+#[tauri::command]
+pub fn submit_voices(st: State<'_, AppState>, id: String, voices: std::collections::BTreeMap<String, String>) -> R<()> {
+    let mut p = project::load(&st.base, &id).map_err(e)?;
+    if p.speakers.iter().any(|s| voices.get(&s.id).map(|v| v.is_empty()).unwrap_or(true)) {
+        return Err("NO_VOICE".into());
+    }
+    p.voices = voices;
+    project::save(&st.base, &p).map_err(e)
+}
+
+// ------------------------------------------------------------ tizim oynalari (Rust orqali — ishonchli)
+#[tauri::command]
+pub fn open_url(app: AppHandle, url: String) -> R<()> {
+    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("tg://")) {
+        return Err("BAD_URL".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e)
+}
+
+#[tauri::command]
+pub fn open_path(app: AppHandle, path: String) -> R<()> {
+    app.opener().open_path(path, None::<&str>).map_err(e)
+}
+
+#[tauri::command]
+pub fn reveal_path(app: AppHandle, path: String) -> R<()> {
+    app.opener().reveal_item_in_dir(path).map_err(e)
+}
+
+#[tauri::command]
+pub async fn pick_file(app: AppHandle, kind: String) -> R<Option<String>> {
+    let (name, exts): (&str, &[&str]) = if kind == "audio" {
+        ("Audio", &["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "webm"])
+    } else {
+        ("Video / Audio", &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "aac", "flac", "ogg"])
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().add_filter(name, exts).pick_file(move |f| {
+        let _ = tx.send(f.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().to_string()));
+    });
+    rx.await.map_err(e)
+}
+
+#[tauri::command]
+pub async fn save_file(app: AppHandle, from: String) -> R<bool> {
+    let name = std::path::Path::new(&from).file_name().and_then(|s| s.to_str()).unwrap_or("video.mp4").to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_file_name(&name).add_filter("MP4", &["mp4"]).save_file(move |f| {
+        let _ = tx.send(f.and_then(|p| p.into_path().ok()));
+    });
+    match rx.await.map_err(e)? {
+        Some(to) => std::fs::copy(&from, to).map(|_| true).map_err(e),
+        None => Ok(false),
     }
 }
