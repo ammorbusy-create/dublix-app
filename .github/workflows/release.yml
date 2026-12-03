@@ -18,25 +18,41 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  # Qaysi versiyalar yig'ilishini tanlaydi. Commit xabarida "[only: macOS-AppleSilicon]" (vergul bilan bir nechta) bo'lsa — faqat o'shalar.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          cat > all.json <<'JSON'
+          [
+            {"os": "macos-15-intel", "label": "macOS-AppleSilicon", "bundle": "dmg", "target": "aarch64-apple-darwin"},
+            {"os": "windows-latest", "label": "Windows", "bundle": "nsis", "target": "x86_64-pc-windows-msvc"},
+            {"os": "macos-15-intel", "label": "macOS-Intel", "bundle": "dmg", "target": "x86_64-apple-darwin"}
+          ]
+          JSON
+          ONLY=$(printf '%s' "$MSG" | grep -oE '\[only: *[^]]+\]' | head -1 | sed -E 's/\[only: *//; s/\]//' || true)
+          python3 - "$ONLY" <<'PY'
+          import json, os, sys
+          items = json.load(open("all.json"))
+          only = [x.strip() for x in sys.argv[1].split(",") if x.strip()]
+          if only:
+              items = [i for i in items if i["label"] in only] or items
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("matrix=" + json.dumps({"include": items}) + "\n")
+          print(json.dumps(items, indent=1))
+          PY
+
   build:
+    needs: plan
+    # Apple Silicon (M1–M4) ham Intel Mac'da yig'iladi (kross-kompilyatsiya): GitHub'ning M-chipli runnerlari navbati juda uzun.
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Apple Silicon (M1–M4) uchun ham Intel Mac'da yig'iladi (kross-kompilyatsiya):
-          # GitHub'ning M-chipli runnerlari navbati juda uzun bo'lishi mumkin.
-          - os: macos-15-intel
-            label: macOS-AppleSilicon
-            bundle: dmg
-            target: aarch64-apple-darwin
-          - os: windows-latest
-            label: Windows
-            bundle: nsis
-            target: x86_64-pc-windows-msvc
-          - os: macos-15-intel
-            label: macOS-Intel
-            bundle: dmg
-            target: x86_64-apple-darwin
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
@@ -75,7 +91,15 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          { npm ci && npm run prepare-assets && npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}; } 2>&1 | tee ../build.log
+          { npm ci && npm run prepare-assets; } 2>&1 | tee ../build.log
+          # .dmg yasashda GitHub Mac runnerlarida ba'zan "hdiutil: Resource busy" bo'ladi — 3 martagacha qayta urinamiz
+          for attempt in 1 2 3; do
+            if npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} 2>&1 | tee -a ../build.log; then exit 0; fi
+            echo "::warning::bundle urinish $attempt muvaffaqiyatsiz, qayta urinilmoqda" | tee -a ../build.log
+            hdiutil info 2>/dev/null | grep -oE '/dev/disk[0-9]+' | sort -u | xargs -n1 hdiutil detach -force 2>/dev/null || true
+            sleep 15
+          done
+          exit 1
 
       # O'rnatilgan ilovani haqiqatan ishga tushirib tekshirish (ffmpeg, yt-dlp, ONNX Runtime + model).
       # Kross-kompilyatsiya qilingan Apple Silicon versiyasini Intel runnerda ishga tushirib bo'lmaydi — u Intel tekshiruvi bilan bir xil sozlamada.
