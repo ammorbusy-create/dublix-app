@@ -219,14 +219,38 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     ctx.update(&mut p, "merge", 0.96);
     let final_out = dir.join(format!("{}_dublix.mp4", sanitize(&p.name)));
     let parts: Vec<PathBuf> = p.parts.iter().filter_map(|x| x.output.as_ref().map(PathBuf::from)).collect();
+    let wavs: Vec<PathBuf> = (0..p.parts.len()).map(|i| work.join(format!("p{:02}", i + 1)).join("final_audio.wav")).collect();
     if parts.len() == 1 {
         std::fs::copy(&parts[0], &final_out)?;
+    } else if wavs.iter().all(|w| w.exists()) {
+        // partlar ulangan joyda uzilish bo'lmasin: audio bitta uzluksiz fayl qilib bir marta kodlanadi
+        let full = work.join("full_audio.wav");
+        join_part_audio(&parts, &wavs, &full).await?;
+        media::concat_parts_with_audio(&parts, &full, &final_out, &work).await?;
+        let _ = std::fs::remove_file(&full);
     } else {
         media::concat_parts(&parts, &final_out, &work).await?;
     }
     p.output = Some(final_out.to_string_lossy().into());
     p.status = Status::Done;
     ctx.update(&mut p, "done", 1.0);
+    Ok(())
+}
+
+/// Partlarning audiosini bitta uzluksiz WAV'ga yozadi (har biri o'z videosi uzunligiga keltiriladi — sinxron saqlanadi).
+async fn join_part_audio(parts: &[PathBuf], wavs: &[PathBuf], out: &Path) -> Result<()> {
+    let spec = hound::WavSpec { channels: 2, sample_rate: mixdown::SAMPLE_RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut w = hound::WavWriter::create(out, spec)?;
+    for (mp4, wav) in parts.iter().zip(wavs) {
+        let dur = media::probe(mp4).await?.duration_ms;
+        let want = mixdown::ms_to_samples(dur);
+        let (l, r) = read_stereo(wav)?;
+        for k in 0..want {
+            w.write_sample(l.get(k).copied().unwrap_or(0.0))?;
+            w.write_sample(r.get(k).copied().unwrap_or(0.0))?;
+        }
+    }
+    w.finalize()?;
     Ok(())
 }
 
@@ -392,7 +416,13 @@ async fn process_part(
     let total = mixdown::ms_to_samples(tl.total_ms);
     let mut out_l = Vec::with_capacity(total);
     let mut out_r = Vec::with_capacity(total);
+    let mut joins: Vec<usize> = vec![]; // tezligi o'zgargan bo'lak chegaralari
+    let mut prev_tempo = 1.0f64;
     for piece in &tl.pieces {
+        if !out_l.is_empty() && ((piece.tempo - 1.0).abs() > 1e-6 || (prev_tempo - 1.0).abs() > 1e-6) {
+            joins.push(out_l.len());
+        }
+        prev_tempo = piece.tempo;
         let a = mixdown::ms_to_samples(piece.src_start_ms).min(bl.len());
         let b = mixdown::ms_to_samples(piece.src_end_ms).min(bl.len());
         let want = mixdown::ms_to_samples(piece.out_ms);
@@ -411,10 +441,15 @@ async fn process_part(
     }
     out_l.resize(total, 0.0);
     out_r.resize(total, 0.0);
+    // bo'laklar ulangan joyda chertish chiqmasin: 10 ms silliq chiqish/kirish
+    for &j in &joins {
+        smooth_join(&mut out_l, j);
+        smooth_join(&mut out_r, j);
+    }
     for k in 0..total {
         let v = voice.get(k).copied().unwrap_or(0.0);
-        out_l[k] = (out_l[k] + v).clamp(-1.0, 1.0);
-        out_r[k] = (out_r[k] + v).clamp(-1.0, 1.0);
+        out_l[k] = soft_limit(out_l[k] + v);
+        out_r[k] = soft_limit(out_r[k] + v);
     }
     let audio = work.join("final_audio.wav");
     write_stereo(&audio, &out_l, &out_r)?;
@@ -520,7 +555,7 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
         let (pcm, cuts) = cut_audio(ctx, p, segs, &idxs, &raw, work, &format!("tts_{ji}")).await?;
         for (pos, &k) in idxs.iter().enumerate() {
             match cuts[pos] {
-                Some((a, b)) => clips[k] = trim_silence(&pcm[a..b]),
+                Some((a, b)) => clips[k] = pcm[a..b].to_vec(),
                 None => {
                     // kesib bo'lmadi: shu segmentni alohida TTS qilamiz
                     let one = work.join(format!("tts_{ji}_{pos}.audio"));
@@ -551,10 +586,11 @@ async fn cut_audio(
     media::to_mono_wav(raw, &wav).await?;
     let pcm = mixdown::read_wav(&wav)?;
     let audio_ms = pcm.len() as i64 * 1000 / mixdown::SAMPLE_RATE as i64;
-    let mp3 = work.join(format!("{tag}.mp3"));
-    media::wav_to_mp3(&wav, &mp3).await?;
+    // Scribe'ga AYNAN kesiladigan audio yuboriladi (FLAC = yo'qotishsiz; mp3 boshidagi kechikish bo'lmaydi)
+    let flac = work.join(format!("{tag}.flac"));
+    media::wav_to_flac(&wav, &flac).await?;
     ctx.check()?;
-    let t = models::transcribe(&ctx.client, &mp3, Some(&p.target_lang), false).await?;
+    let t = models::transcribe(&ctx.client, &flac, Some(&p.target_lang), false).await?;
     let texts: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
     let cuts = align::cut_points(&t.words, &texts, audio_ms)
         .into_iter()
@@ -569,7 +605,7 @@ fn fill_with_gaps(clips: &mut [Vec<f32>], idxs: &[usize], cuts: &[Option<(usize,
     let mut pos = 0;
     while pos < idxs.len() {
         if let Some((a, b)) = cuts[pos] {
-            clips[idxs[pos]] = trim_silence(&pcm[a..b]);
+            clips[idxs[pos]] = pcm[a..b].to_vec();
             pos += 1;
             continue;
         }
@@ -587,6 +623,31 @@ fn fill_with_gaps(clips: &mut [Vec<f32>], idxs: &[usize], cuts: &[Option<(usize,
             acc += w;
             let b = from + (to - from) * acc / total;
             clips[idxs[q]] = trim_silence(&pcm[a..b]);
+        }
+    }
+}
+
+/// Chegaradan oshgan ovozni qattiq qirqish (xirillash) o'rniga yumshoq bosadi. Natija doim |x| < 1.
+pub fn soft_limit(x: f32) -> f32 {
+    const K: f32 = 0.9;
+    let a = x.abs();
+    if a <= K {
+        x
+    } else {
+        x.signum() * (K + (1.0 - K) * ((a - K) / (1.0 - K)).tanh())
+    }
+}
+
+/// `j` nuqtada ikki bo'lak ulangan: 10 ms silliq chiqish + 10 ms silliq kirish (chertish bo'lmasin).
+pub fn smooth_join(x: &mut [f32], j: usize) {
+    let n = mixdown::ms_to_samples(10);
+    for i in 0..n {
+        let g = i as f32 / n as f32;
+        if j >= i + 1 && j - i - 1 < x.len() {
+            x[j - i - 1] *= g;
+        }
+        if j + i < x.len() {
+            x[j + i] *= g;
         }
     }
 }
@@ -648,5 +709,33 @@ pub fn friendly_error(e: &anyhow::Error) -> String {
         "TIMEOUT".into()
     } else {
         s.chars().take(400).collect()
+    }
+}
+
+#[cfg(test)]
+mod audio_tests {
+    use super::*;
+
+    #[test]
+    fn soft_limit_never_clips_and_keeps_normal_levels() {
+        assert_eq!(soft_limit(0.5), 0.5);
+        assert_eq!(soft_limit(-0.9), -0.9);
+        for x in [1.0f32, 1.5, 3.0, 10.0] {
+            let y = soft_limit(x);
+            assert!(y <= 1.0 && y > 0.9, "{x} -> {y}");
+            assert!((soft_limit(-x) + y).abs() < 1e-6);
+        }
+        // monoton (tartib buzilmaydi)
+        assert!(soft_limit(1.2) < soft_limit(1.3));
+    }
+
+    #[test]
+    fn smooth_join_removes_step() {
+        let mut x = vec![1.0f32; 2000];
+        x[1000..].iter_mut().for_each(|v| *v = -1.0); // keskin sakrash = chertish
+        smooth_join(&mut x, 1000);
+        assert!(x[999].abs() < 0.01 && x[1000].abs() < 0.01);
+        let max_step = x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(max_step < 0.01, "eng katta sakrash {max_step}");
     }
 }

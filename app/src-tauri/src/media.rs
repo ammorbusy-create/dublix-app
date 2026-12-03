@@ -120,6 +120,11 @@ pub async fn to_mono_wav(input: &Path, out: &Path) -> Result<()> {
     ffmpeg(&["-i", p(input), "-vn", "-ac", "1", "-ar", "44100", "-c:a", "pcm_f32le", p(out)]).await
 }
 
+/// Yo'qotishsiz FLAC (Scribe uchun: vaqtlar asl WAV bilan namunagacha bir xil).
+pub async fn wav_to_flac(input: &Path, out: &Path) -> Result<()> {
+    ffmpeg(&["-i", p(input), "-ac", "1", "-ar", "44100", "-sample_fmt", "s16", "-c:a", "flac", p(out)]).await
+}
+
 pub async fn wav_to_mp3(input: &Path, out: &Path) -> Result<()> {
     ffmpeg(&["-i", p(input), "-ac", "1", "-ar", "22050", "-c:a", "libmp3lame", "-b:a", "64k", p(out)]).await
 }
@@ -190,6 +195,18 @@ pub async fn concat_parts(parts: &[PathBuf], out: &Path, work: &Path) -> Result<
 }
 
 static RE_PCT: Lazy<Regex> = Lazy::new(|| Regex::new(r"\[download\]\s+(\d+(?:\.\d+)?)%").unwrap());
+
+/// Partlarning videosini (kodlamasdan) ulaydi va bitta uzluksiz audio bilan birlashtiradi.
+pub async fn concat_parts_with_audio(parts: &[PathBuf], audio: &Path, out: &Path, work: &Path) -> Result<()> {
+    let list = work.join("parts.txt");
+    concat_list(parts, &list)?;
+    let video = work.join("final_video_only.mp4");
+    ffmpeg(&["-f", "concat", "-safe", "0", "-i", p(&list), "-map", "0:v:0", "-c", "copy", p(&video)]).await?;
+    ffmpeg(&["-i", p(&video), "-i", p(audio), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+             "-b:a", "192k", "-ar", "44100", "-shortest", "-movflags", "+faststart", p(out)]).await?;
+    let _ = std::fs::remove_file(video);
+    Ok(())
+}
 
 /// Link orqali videoni yuklab oladi (yt-dlp). `progress` 0..1.
 pub async fn download_url(url: &str, dir: &Path, mut progress: impl FnMut(f32)) -> Result<PathBuf> {

@@ -12,7 +12,12 @@ pub struct Transcript {
 
 pub async fn transcribe(c: &Client, audio: &Path, lang: Option<&str>, diarize: bool) -> Result<Transcript> {
     let schema = c.schema(config::MODEL_STT).await?;
-    let url = c.upload(audio, "audio/mpeg").await?;
+    let mime = match audio.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "flac" => "audio/flac",
+        "wav" => "audio/wav",
+        _ => "audio/mpeg",
+    };
+    let url = c.upload(audio, mime).await?;
     let mut input = Map::new();
     let field = schema
         .pick(&["audio", "audio_file", "file", "input_audio", "audio_url", "url"])
