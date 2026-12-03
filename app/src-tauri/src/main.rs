@@ -5,6 +5,12 @@ use dublix_lib::app::{self, AppState};
 use tauri::Manager;
 
 fn main() {
+    // CI tekshiruvi: oynasiz ishga tushadi
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--selftest") {
+        let out = args.get(i + 1).cloned().unwrap_or_else(|| "selftest.txt".into());
+        std::process::exit(dublix_lib::selftest::run(std::path::Path::new(&out)));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

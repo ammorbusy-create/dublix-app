@@ -218,7 +218,7 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
         *r = Some((id.clone(), cancel.clone()));
     }
     let res_dir = app.path().resource_dir().map_err(e)?.join("resources");
-    let lib = res_dir.join(if cfg!(windows) { "onnxruntime.dll" } else if cfg!(target_os = "macos") { "libonnxruntime.dylib" } else { "libonnxruntime.so" });
+    let lib = crate::selftest::ort_lib(&res_dir);
     let emitter = app.clone();
     let ctx = Ctx {
         base: st.base.clone(),

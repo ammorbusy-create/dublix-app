@@ -77,6 +77,37 @@ jobs:
           set -o pipefail
           { npm ci && npm run prepare-assets && npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}; } 2>&1 | tee ../build.log
 
+      # O'rnatilgan ilovani haqiqatan ishga tushirib tekshirish (ffmpeg, yt-dlp, ONNX Runtime + model).
+      # Kross-kompilyatsiya qilingan Apple Silicon versiyasini Intel runnerda ishga tushirib bo'lmaydi — u Intel tekshiruvi bilan bir xil sozlamada.
+      - name: Selftest (macOS, .dmg ichidagi ilova)
+        if: runner.os == 'macOS' && matrix.target == 'x86_64-apple-darwin'
+        run: |
+          DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -1)
+          hdiutil attach "$DMG" -mountpoint /tmp/dublix_dmg -nobrowse -quiet
+          APP=$(ls -d /tmp/dublix_dmg/*.app | head -1)
+          BIN=$(ls "$APP/Contents/MacOS" | grep -v -E '^(ffmpeg|yt-dlp)$' | head -1)
+          set +e
+          "$APP/Contents/MacOS/$BIN" --selftest "$RUNNER_TEMP/selftest.txt"; CODE=$?
+          set -e
+          cat "$RUNNER_TEMP/selftest.txt" | tee -a ../build.log || echo "selftest natijasi yo'q" | tee -a ../build.log
+          codesign -dv --verbose=2 "$APP/Contents/MacOS/yt-dlp" 2>&1 | tee -a ../build.log || true
+          hdiutil detach /tmp/dublix_dmg -quiet || true
+          exit $CODE
+
+      - name: Selftest (Windows, o'rnatilgan ilova)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe" | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Dublix'
+          Get-ChildItem $dir | Format-Table Name, Length | Out-String | Write-Host
+          $exe = Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notmatch '^(ffmpeg|yt-dlp|uninstall)' } | Select-Object -First 1
+          $out = Join-Path $env:RUNNER_TEMP 'selftest.txt'
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--selftest', $out -Wait -PassThru
+          if (Test-Path $out) { Get-Content $out | Tee-Object -FilePath ../build.log -Append } else { 'selftest natijasi yo''q' | Tee-Object -FilePath ../build.log -Append }
+          exit $p.ExitCode
+
       - name: Release'ga yuklash
         run: |
           cd src-tauri/target/${{ matrix.target }}/release/bundle

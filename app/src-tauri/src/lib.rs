@@ -9,6 +9,7 @@ pub mod models;
 pub mod pipeline;
 pub mod project;
 pub mod replicate;
+pub mod selftest;
 pub mod separator;
 pub mod split;
 pub mod srt;
