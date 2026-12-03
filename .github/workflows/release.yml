@@ -24,10 +24,13 @@ jobs:
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - id: m
-        env:
-          MSG: ${{ github.event.head_commit.message }}
         run: |
+          # head_commit eski commit push qilinganda bo'sh keladi — xabarni git'dan o'qiymiz
+          MSG=$(git log -1 --format=%B)
           cat > all.json <<'JSON'
           [
             {"os": "macos-15-intel", "label": "macOS-AppleSilicon", "bundle": "dmg", "target": "aarch64-apple-darwin"},
