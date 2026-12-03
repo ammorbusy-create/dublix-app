@@ -19,8 +19,8 @@ env:
 
 jobs:
   # Qaysi versiyalar yig'ilishini tanlaydi:
-  #   oddiy holat  -> faqat Windows (Mac .dmg lar o'z Mac'ingizda: bash app/scripts/build-mac.sh --upload)
-  #   "[mac]"      -> Windows + ikkala Mac
+  #   oddiy holat  -> uchalasi (Windows + Apple Silicon + Intel Mac)
+  #   "[win]"      -> faqat Windows (GitHub daqiqalarini tejash uchun)
   #   "[only: macOS-Intel, Windows]" -> faqat ko'rsatilganlar
   plan:
     runs-on: ubuntu-latest
@@ -48,7 +48,7 @@ jobs:
           only = [x.strip() for x in sys.argv[1].split(",") if x.strip()]
           if only:
               items = [i for i in items if i["label"] in only] or items
-          elif "[mac]" not in sys.argv[2]:
+          elif "[win]" in sys.argv[2]:
               items = [i for i in items if i["label"] == "Windows"]
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write("matrix=" + json.dumps({"include": items}) + "\n")

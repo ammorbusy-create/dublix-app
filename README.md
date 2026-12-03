@@ -27,20 +27,17 @@ assets/   Ikonka (SVG)
 
 ## Yangi versiya chiqarish
 1. `app/src-tauri/tauri.conf.json` dagi `version` ni oshiring (masalan `0.2.2`) va `main` ga push qiling.
-2. **Windows** (GitHub'da, ~10 daqiqa):
+2. Build (GitHub'da, uchala versiya: Windows + Mac Apple Silicon + Mac Intel, ~25 daqiqa):
    ```bash
    git push origin main:build
    ```
-   Commit xabarida `[mac]` bo'lsa, Mac versiyalari ham GitHub'da yig'iladi (qimmat: Mac daqiqalari 10× hisoblanadi).
-3. **Mac** (o'z Mac'ingizda, tekin) — Terminal'da loyiha papkasida:
-   ```bash
-   bash app/scripts/build-mac.sh --upload
-   ```
-   Ikkala `.dmg` (Apple Silicon + Intel) yig'iladi, M-chipli Mac'da ilova ishga tushirib tekshiriladi va public sahifaga yuklanadi. Token so'raladi (pastda).
-4. **Windows .exe ni public sahifaga** (Linux'da, arzon):
+   Commit xabarida `[win]` bo'lsa — faqat Windows (Mac daqiqalari 10× hisoblanadi, tejash uchun).
+   `RELEASE_TOKEN` qo'shilgan bo'lsa, fayllar avtomatik public `dublix-releases` ga ham chiqadi.
+3. Allaqachon yig'ilgan versiyani public sahifaga qayta chiqarish (Linux'da, arzon):
    ```bash
    git push origin main:publish
    ```
+4. Ixtiyoriy: Mac `.dmg` larni o'z Mac'ingizda yig'ish — `bash app/scripts/build-mac.sh --upload`.
 
 ### Bir martalik: token
 GitHub → Settings → Developer settings → **Fine-grained tokens → Generate new token**: faqat `dublix-releases` repo, **Contents: Read and write**.
