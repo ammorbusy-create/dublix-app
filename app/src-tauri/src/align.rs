@@ -3,11 +3,11 @@
 //! 1. Ikkala tomondagi so'zlar normallashtiriladi (kichik harf, apostroflar bir xil, tinish belgilarisiz).
 //! 2. Gaplar so'zlari bitta ketma-ket ro'yxatga yoziladi va scribe so'zlari bilan TARTIB bo'yicha moslanadi
 //!    (global ketma-ketlik moslash; noto'g'ri eshitilgan so'z o'xshashlik >= 0.6 bo'lsa mos deb olinadi).
-//! 3. Har gap uchun birinchi/oxirgi moslashgan so'z; chetdagi topilmagan so'zlar soniga qarab kengaytiriladi;
-//!    gaplar ustma-ust chiqmaydi; hech so'zi topilmagan gapga qo'shnilari orasidagi so'zlar taqsimlanadi.
-//! 4. Kesish chegarasi gaplar orasidagi bo'shliqning o'rtasidan o'tadi (so'z ichiga hech qachon tushmaydi):
-//!      cut_start[i] = max(start[i] - 80ms, (end[i-1] + start[i]) / 2)
-//!      cut_end[i]   = min(end[i]  + 100ms, (end[i] + start[i+1]) / 2)
+//! 3. Har gap uchun birinchi/oxirgi moslashgan so'z; gaplar ustma-ust chiqmaydi;
+//!    hech so'zi topilmagan gapga qo'shnilari orasidagi so'zlar taqsimlanadi.
+//! 4. Ikki gap orasidagi so'zlar ichidan ENG UZUN pauza topiladi; chegara shu pauzada. Agar scribe gap chetidagi
+//!    so'zni tashlab ketgan bo'lsa, uning taxminiy davomiyligi (harflar soni) hisobga olinib chegara suriladi —
+//!    kesish so'z ichiga tushmaydi. Zaxira: oldidan 80 ms, orqasidan 100 ms (chegaradan oshmaydi).
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Word {
@@ -127,15 +127,17 @@ pub fn cut_points(words: &[Word], seg_texts: &[String], audio_ms: i64) -> Vec<Op
     let scribe: Vec<String> = words.iter().map(|w| normalize(&w.text)).collect();
     let map = align_sequences(&toks, &scribe);
 
-    // har gap: birinchi/oxirgi moslashgan so'z + chetdagi topilmaganlar soniga kengaytirish
+    // har gap: birinchi/oxirgi moslashgan so'z; chetdagi topilmagan so'zlar eslab qolinadi
     let mut range: Vec<Option<(usize, usize)>> = vec![None; n];
+    let mut head_un: Vec<Vec<String>> = vec![vec![]; n];
+    let mut tail_un: Vec<Vec<String>> = vec![vec![]; n];
     for si in 0..n {
         let idx: Vec<usize> = (0..toks.len()).filter(|&k| owner[k] == si).collect();
         let matched: Vec<(usize, usize)> = idx.iter().enumerate().filter_map(|(p, &k)| map[k].map(|j| (p, j))).collect();
         if let (Some(&(pf, jf)), Some(&(pl, jl))) = (matched.first(), matched.last()) {
-            let before = pf; // gap boshidagi topilmagan so'zlar
-            let after = idx.len() - 1 - pl;
-            range[si] = Some((jf.saturating_sub(before), (jl + after).min(words.len() - 1)));
+            head_un[si] = idx[..pf].iter().map(|&k| toks[k].clone()).collect();
+            tail_un[si] = idx[pl + 1..].iter().map(|&k| toks[k].clone()).collect();
+            range[si] = Some((jf, jl));
         }
     }
     // ustma-ust chiqmasin (tartib saqlansin)
@@ -154,7 +156,7 @@ pub fn cut_points(words: &[Word], seg_texts: &[String], audio_ms: i64) -> Vec<Op
             }
         }
     }
-    // topilmagan gaplar: qo'shnilari orasidagi so'zlar teng (so'zlar soniga qarab) taqsimlanadi
+    // topilmagan gaplar: qo'shnilari orasidagi so'zlar (so'zlar soniga qarab) taqsimlanadi
     let mut si = 0;
     while si < n {
         if range[si].is_some() {
@@ -166,7 +168,7 @@ pub fn cut_points(words: &[Word], seg_texts: &[String], audio_ms: i64) -> Vec<Op
             si += 1;
         }
         let from = (0..run_start).rev().find_map(|k| range[k].map(|r| r.1 + 1)).unwrap_or(0);
-        let to = (si..n).find_map(|k| range[k].map(|r| r.0)).unwrap_or(words.len()); // tegmaslik chegarasi
+        let to = (si..n).find_map(|k| range[k].map(|r| r.0)).unwrap_or(words.len());
         if to <= from {
             continue;
         }
@@ -184,23 +186,60 @@ pub fn cut_points(words: &[Word], seg_texts: &[String], audio_ms: i64) -> Vec<Op
         }
     }
 
-    // vaqtlar va bo'shliq o'rtasidan kesish
-    let st: Vec<Option<(i64, i64)>> = range
-        .iter()
-        .map(|r| r.map(|(a, b)| (words[a].start_ms, words[b].end_ms.max(words[a].start_ms))))
-        .collect();
+    // chegaralar: ikki gap orasidagi eng uzun pauza + tashlab ketilgan chetdagi so'zlar hisobi
+    let ranged: Vec<usize> = (0..n).filter(|&i| range[i].is_some()).collect();
     let mut out = vec![None; n];
-    for i in 0..n {
-        let Some((s, e)) = st[i] else { continue };
-        let prev_end = (0..i).rev().find_map(|k| st[k].map(|x| x.1));
-        let next_start = (i + 1..n).find_map(|k| st[k].map(|x| x.0));
-        let mut cs = (s - PAD_BEFORE_MS).max(0);
-        if let Some(pe) = prev_end {
-            cs = cs.max((pe + s) / 2);
+    if ranged.is_empty() {
+        return out;
+    }
+    let est = |ts: &[String]| -> i64 { ts.iter().map(|t| 65 * t.chars().count() as i64 + 60).sum() };
+    let m = ranged.len();
+    let mut first_w: Vec<usize> = ranged.iter().map(|&i| range[i].unwrap().0).collect();
+    let mut last_w: Vec<usize> = ranged.iter().map(|&i| range[i].unwrap().1).collect();
+    let mut bound: Vec<i64> = vec![0; m - 1];
+    let mut miss_tail: Vec<i64> = vec![0; m];
+    let mut miss_head: Vec<i64> = vec![0; m];
+    for k in 0..m - 1 {
+        let (i, j) = (ranged[k], ranged[k + 1]);
+        let (lo, hi) = (last_w[k], first_w[k + 1].max(last_w[k] + 1));
+        let mut best = lo;
+        let mut best_gap = i64::MIN;
+        for q in lo..hi.min(words.len() - 1) {
+            let g = words[q + 1].start_ms - words[q].end_ms;
+            if g > best_gap {
+                best_gap = g;
+                best = q;
+            }
         }
-        let mut ce = (e + PAD_AFTER_MS).min(audio_ms.max(e));
-        if let Some(ns) = next_start {
-            ce = ce.min((e + ns) / 2);
+        // pauzadan oldingi ortiqcha scribe so'zlari i-gapniki, keyingilari j-gapniki
+        let (given_i, given_j) = (best - lo, hi.saturating_sub(best + 1));
+        let ti = &tail_un[i][given_i.min(tail_un[i].len())..];
+        let hj = &head_un[j][..head_un[j].len().saturating_sub(given_j)];
+        let (et, eh) = (est(ti), est(hj));
+        let (pe, ns) = (words[best].end_ms, words[(best + 1).min(words.len() - 1)].start_ms);
+        let gap = (ns - pe).max(0);
+        let need = et + eh;
+        bound[k] = if need >= gap && need > 0 { pe + gap * et / need } else { pe + et + (gap - need) / 2 };
+        miss_tail[k] = et;
+        miss_head[k + 1] = eh;
+        last_w[k] = best;
+        first_w[k + 1] = (best + 1).min(words.len() - 1);
+    }
+    // boshidagi va oxiridagi ortiqcha so'zlar ham birinchi/oxirgi gapga
+    first_w[0] = 0;
+    last_w[m - 1] = words.len() - 1;
+    miss_head[0] = est(&head_un[ranged[0]]);
+    miss_tail[m - 1] = est(&tail_un[ranged[m - 1]]);
+    for (k, &i) in ranged.iter().enumerate() {
+        let s = words[first_w[k]].start_ms;
+        let e = words[last_w[k]].end_ms.max(s);
+        let mut cs = (s - PAD_BEFORE_MS - miss_head[k]).max(0);
+        if k > 0 {
+            cs = cs.max(bound[k - 1]);
+        }
+        let mut ce = (e + PAD_AFTER_MS + miss_tail[k]).min(audio_ms.max(e));
+        if k + 1 < m {
+            ce = ce.min(bound[k]);
         }
         if ce > cs {
             out[i] = Some((cs, ce));
