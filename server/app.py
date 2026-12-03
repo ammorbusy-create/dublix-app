@@ -65,8 +65,17 @@ def notify_admins(text):
 
 
 def _sub(user):
-    active = user["sub_until"] > db.now()
-    return {"active": active, "expires_at": user["sub_until"], "plan": user["plan"]}
+    tier = db.tier_of(user)
+    return {"active": tier is not None, "tier": tier, "expires_at": user["sub_until"],
+            "pro_expires_at": user["pro_until"], "plan": user["plan"]}
+
+
+def _pump():
+    """Xabar tarqatish navbatidan bir qismini yuborish (bot faol bo'lmasa ham davom etsin)."""
+    try:
+        bot.pump()
+    except Exception as e:
+        print("pump xatosi:", repr(e))
 
 
 @app.post("/api/check")
@@ -77,6 +86,7 @@ def check():
         return jsonify(allowed=False, reason="invalid_token"), 401
     if user["banned"]:
         return jsonify(allowed=False, reason="banned"), 403
+    _pump()
     sub = _sub(user)
     if not sub["active"]:
         return jsonify(allowed=False, reason="expired", username=user["username"], **sub)
@@ -101,6 +111,7 @@ def telegram_webhook(secret):
         bot.handle(update)
     except Exception as e:  # Telegram qayta-qayta yubormasligi uchun har doim 200
         print("bot xatosi:", repr(e))
+    _pump()
     return "ok"
 
 

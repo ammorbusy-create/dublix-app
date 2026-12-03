@@ -32,8 +32,17 @@ SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "@admin")
 MAX_DEVICES = int(os.environ.get("MAX_DEVICES", "1"))      # bitta akkaunt nechta kompyuterga bog'lanadi
 TZ_OFFSET_HOURS = 5                                         # Toshkent
 
+CHANNEL_URL = os.environ.get("CHANNEL_URL", "https://t.me/+ZQJXvVtell8xNTQ6")
+
+# tier: "basic" — 1 va 2-rejim; "pro" — hamma rejimlar (3-rejim: har bir speaker o'z ovozida)
 PLANS = {
-    "week":    {"title": "1 haftalik", "days": 7,  "price": 20_000},
-    "month":   {"title": "1 oylik",    "days": 30, "price": 50_000},
-    "quarter": {"title": "3 oylik",    "days": 90, "price": 100_000},
+    "week":      {"days": 7,  "price": 20_000,  "tier": "basic", "title": {"uz": "1 haftalik", "ru": "1 неделя"}},
+    "month":     {"days": 30, "price": 50_000,  "tier": "basic", "title": {"uz": "1 oylik", "ru": "1 месяц"}},
+    "quarter":   {"days": 90, "price": 100_000, "tier": "basic", "title": {"uz": "3 oylik", "ru": "3 месяца"}},
+    "pro_week":  {"days": 7,  "price": 50_000,  "tier": "pro",   "title": {"uz": "PRO · 1 haftalik", "ru": "PRO · 1 неделя"}},
+    "pro_month": {"days": 30, "price": 200_000, "tier": "pro",   "title": {"uz": "PRO · 1 oylik", "ru": "PRO · 1 месяц"}},
 }
+
+
+def plan_title(key, lang="uz"):
+    return PLANS[key]["title"].get(lang) or PLANS[key]["title"]["uz"]

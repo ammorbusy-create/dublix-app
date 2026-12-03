@@ -31,7 +31,8 @@ class FakeTG:
 def env():
     db.init()
     with db.conn() as c:
-        for t in ("users", "sessions", "payments", "tg_state", "login_attempts"):
+        for t in ("users", "sessions", "payments", "tg_state", "login_attempts", "bot_users", "admins",
+                  "broadcasts", "devices", "settings"):
             c.execute(f"DELETE FROM {t}")
     tg = FakeTG()
     appmod.bot = Bot(tg)
@@ -52,6 +53,8 @@ def send(client, update):
 
 
 def register(client, uid, name, pw):
+    if not db.get_lang(uid):
+        db.set_lang(uid, "uz")
     send(client, msg(uid, "🆕 Akkaunt ochish"))
     send(client, msg(uid, name))
     send(client, msg(uid, pw))
@@ -104,6 +107,7 @@ def test_extend_stacks(env):
 def test_reject_and_bad_inputs(env):
     client, tg = env
     register(client, 1, "ali", "secret12")
+    db.set_lang(2, "uz")
     send(client, msg(2, "🆕 Akkaunt ochish"))
     send(client, msg(2, "ali"))                                        # band
     assert db.get_state(2)[0] == "reg_username"
@@ -194,9 +198,11 @@ def test_admin_panel_changes_card_and_prices(env):
     cb = lambda uid, data: {"callback_query": {"id": "c", "from": {"id": uid}, "data": data,
                                                 "message": {"message_id": 9, "chat": {"id": uid}}}}
     # admin menyusida tugma bor, oddiy userda yo'q
+    db.set_lang(999, "uz")
+    db.set_lang(1, "uz")
     send(client, msg(999, "/start"))
     send(client, msg(1, "/start"))
-    kb = lambda chat: [p.get("reply_markup") for m, p in tg.calls if p.get("chat_id") == chat and p.get("reply_markup")][-1]
+    kb = lambda chat: [p.get("reply_markup") for m, p in tg.calls if p.get("chat_id") == chat and "keyboard" in (p.get("reply_markup") or {})][-1]
     assert any(b["text"] == "⚙️ Admin panel" for row in kb(999)["keyboard"] for b in row)
     assert not any(b["text"] == "⚙️ Admin panel" for row in kb(1)["keyboard"] for b in row)
 
@@ -228,3 +234,101 @@ def test_admin_panel_changes_card_and_prices(env):
     assert any("9860 1234 1234 1234" in (t or "") and "65 000" in (t or "") for t in tg.texts(1))
     send(client, msg(1, photo=[{"file_id": "F"}]))
     assert db.pending_payments()[0]["amount"] == 65_000
+
+
+
+def cbq(uid, data):
+    return {"callback_query": {"id": "c", "from": {"id": uid}, "data": data,
+                               "message": {"message_id": 9, "chat": {"id": uid}}}}
+
+
+def test_language_choice_and_russian_flow(env):
+    client, tg = env
+    send(client, msg(5, "/start"))
+    assert any("Tilni tanlang" in (t or "") for t in tg.texts(5))          # avval til so'raladi
+    send(client, cbq(5, "lang:ru"))
+    assert db.get_lang(5) == "ru"
+    assert any("Добро пожаловать" in (t or "") for t in tg.texts(5))
+    # kanal havolasi tugmada
+    assert any((p.get("reply_markup") or {}).get("inline_keyboard", [[{}]])[0][0].get("url", "").startswith("https://t.me/")
+               for m, p in tg.calls if p.get("chat_id") == 5)
+    send(client, msg(5, "🆕 Создать аккаунт"))
+    send(client, msg(5, "ivan_1"))
+    send(client, msg(5, "parol123"))
+    assert db.get_user_by_name("ivan_1")
+    assert any("Аккаунт создан" in (t or "") for t in tg.texts(5))
+    # o'zbekcha tugma ham ishlaydi, javob esa foydalanuvchi tilida
+    send(client, msg(5, "👤 Mening akkauntim"))
+    assert "Логин" in tg.texts(5)[-1]
+
+
+def test_pro_plan_gives_pro_tier(env):
+    client, tg = env
+    register(client, 1, "ali", "secret12")
+    dev = "pc-A-" + "a" * 20
+    tok = client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": dev}).get_json()["token"]
+    h = {"Authorization": f"Bearer {tok}", "X-Device-Id": dev}
+    send(client, cbq(1, "plan:pro_month"))
+    assert any("200 000" in (t or "") for t in tg.texts(1))
+    send(client, msg(1, photo=[{"file_id": "F"}]))
+    p = db.pending_payments()[0]
+    assert p["amount"] == 200_000
+    send(client, cbq(999, f"ok:{p['id']}"))
+    j = client.post("/api/check", headers=h).get_json()
+    assert j["allowed"] is True and j["tier"] == "pro"
+    assert abs(j["pro_expires_at"] - (db.now() + 30 * 86400)) < 5
+    # oddiy obuna ham kamida pro muddatigacha
+    assert j["expires_at"] >= j["pro_expires_at"]
+    # oddiy tarif sotib olinsa ham pro saqlanadi
+    db.extend_subscription(db.get_user_by_name("ali")["id"], "week")
+    j2 = client.post("/api/check", headers=h).get_json()
+    assert j2["tier"] == "pro" and j2["expires_at"] == j["expires_at"] + 7 * 86400
+
+
+def test_basic_tier(env):
+    client, tg = env
+    register(client, 1, "ali", "secret12")
+    db.extend_subscription(db.get_user_by_name("ali")["id"], "month")
+    dev = "pc-A-" + "a" * 20
+    tok = client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": dev}).get_json()
+    assert tok["tier"] == "basic"
+
+
+def test_admins_add_and_remove(env):
+    client, tg = env
+    db.set_lang(999, "uz")
+    db.set_lang(77, "uz")
+    send(client, msg(77, "/admin"))                                # hali admin emas
+    assert not any("Admin panel" in (t or "") for t in tg.texts(77))
+    send(client, cbq(999, "adm_add"))
+    send(client, msg(999, "77"))
+    assert 77 in db.db_admins()
+    send(client, msg(77, "/admin"))
+    assert any("Admin panel" in (t or "") for t in tg.texts(77))
+    # qo'shilgan admin boshqa admin qo'sha olmaydi
+    send(client, cbq(77, "adm_add"))
+    send(client, msg(77, "88"))
+    assert 88 not in db.db_admins()
+    send(client, cbq(999, "adm_del:77"))
+    assert 77 not in db.db_admins()
+
+
+def test_broadcast(env):
+    client, tg = env
+    for u in range(100, 145):
+        db.touch_bot_user(u)
+    db.set_lang(999, "uz")
+    send(client, cbq(999, "adm_bc"))
+    send(client, {"message": {"message_id": 555, "from": {"id": 999}, "chat": {"id": 999, "type": "private"},
+                              "photo": [{"file_id": "PIC"}], "caption": "Aksiya!"}})
+    assert db.get_state(999)[0] == "bc_confirm"
+    send(client, cbq(999, "bc_go:999:555"))
+    for _ in range(10):                                            # keyingi so'rovlar navbatni davom ettiradi
+        client.get("/api/ping")
+        send(client, msg(100, "/start"))
+    copies = [p for m, p in tg.calls if m == "copyMessage" and p.get("message_id") == 555 and p["chat_id"] != 999]
+    targets = {p["chat_id"] for p in copies}
+    assert set(range(100, 145)) <= targets
+    assert len(copies) == len(targets)                             # hech kimga ikki marta emas
+    assert db.running_broadcast() is None
+    assert any("Tarqatish tugadi" in (t or "") for t in tg.texts(999))
