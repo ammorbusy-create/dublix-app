@@ -23,12 +23,49 @@ pub struct AppState {
 
 type R<T> = Result<T, String>;
 
+/// Akkaunt nomidan xavfsiz papka nomi.
+fn safe_user(u: &str) -> String {
+    let s: String = u.trim().to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    if s.is_empty() { "user".into() } else { s }
+}
+
+/// Joriy akkauntning papkasi: har bir akkauntning loyihalari alohida.
+fn user_base(st: &AppState) -> R<PathBuf> {
+    let u = st.secrets.get("username").filter(|u| !u.is_empty()).ok_or("SESSION_EXPIRED")?;
+    let d = st.base.join("users").join(safe_user(&u));
+    std::fs::create_dir_all(d.join("projects")).map_err(e)?;
+    Ok(d)
+}
+
+/// Eski versiyadan o'tish: umumiy loyihalar va kalit birinchi kirgan akkauntga o'tkaziladi.
+fn migrate_legacy(st: &AppState, username: &str) {
+    let users = st.base.join("users");
+    let first = !users.exists() || std::fs::read_dir(&users).map(|mut d| d.next().is_none()).unwrap_or(true);
+    let dest = users.join(safe_user(username));
+    let _ = std::fs::create_dir_all(&dest);
+    let legacy = st.base.join("projects");
+    if first && legacy.exists() && !dest.join("projects").exists() {
+        let _ = std::fs::rename(&legacy, dest.join("projects"));
+    }
+    if let Some(k) = st.secrets.get("replicate") {
+        if st.secrets.get(&format!("replicate:{}", safe_user(username))).is_none() {
+            st.secrets.set(&format!("replicate:{}", safe_user(username)), &k);
+        }
+        st.secrets.delete("replicate");
+    }
+}
+
 fn e<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
 }
 
+fn key_name(st: &AppState) -> R<String> {
+    let u = st.secrets.get("username").filter(|u| !u.is_empty()).ok_or("SESSION_EXPIRED")?;
+    Ok(format!("replicate:{}", safe_user(&u)))
+}
+
 fn key(st: &AppState) -> R<String> {
-    st.secrets.get("replicate").filter(|k| !k.is_empty()).ok_or_else(|| "NO_REPLICATE_KEY".to_string())
+    st.secrets.get(&key_name(st)?).filter(|k| !k.is_empty()).ok_or_else(|| "NO_REPLICATE_KEY".to_string())
 }
 
 // ------------------------------------------------------------ akkaunt
@@ -51,14 +88,18 @@ pub async fn login(st: State<'_, AppState>, username: String, password: String) 
     let dev = auth::device_id(&st.base);
     let (token, sub) = auth::login(username.trim(), &password, &dev).await.map_err(e)?;
     st.secrets.set("session", &token);
-    if let Some(u) = &sub.username {
-        st.secrets.set("username", u);
-    }
+    let u = sub.username.clone().unwrap_or_else(|| username.trim().to_string());
+    st.secrets.set("username", &u);
+    migrate_legacy(&st, &u);
+    recover(&user_base(&st)?);
     Ok(json!({"logged_in": true, "sub": sub}))
 }
 
 #[tauri::command]
 pub async fn logout(st: State<'_, AppState>) -> R<()> {
+    if let Some((_, c)) = st.running.lock().unwrap().as_ref() {
+        c.store(true, Ordering::Relaxed);
+    }
     if let Some(t) = st.secrets.get("session") {
         auth::logout(&t).await;
     }
@@ -88,13 +129,15 @@ pub async fn set_replicate_key(st: State<'_, AppState>, value: String) -> R<Valu
         let s = x.to_string();
         if s.contains("REPLICATE_KEY_INVALID") { s } else { format!("NETWORK: {s}") }
     })?;
-    st.secrets.set("replicate", &v);
+    st.secrets.set(&key_name(&st)?, &v);
     Ok(json!({"username": acc.get("username")}))
 }
 
 #[tauri::command]
 pub fn remove_replicate_key(st: State<'_, AppState>) {
-    st.secrets.delete("replicate");
+    if let Ok(k) = key_name(&st) {
+        st.secrets.delete(&k);
+    }
 }
 
 // ------------------------------------------------------------ tillar va ovozlar
@@ -152,18 +195,20 @@ pub async fn preview_voice(st: State<'_, AppState>, voice: String, lang: String)
 // ------------------------------------------------------------ loyihalar
 #[tauri::command]
 pub fn list_projects(st: State<'_, AppState>) -> Vec<Project> {
-    project::list(&st.base)
+    user_base(&st).map(|b| project::list(&b)).unwrap_or_default()
 }
 
 #[tauri::command]
 pub fn get_project(st: State<'_, AppState>, id: String) -> R<Project> {
-    project::load(&st.base, &id).map_err(e)
+    let ub = user_base(&st)?;
+    project::load(&ub, &id).map_err(e)
 }
 
 #[tauri::command]
 pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String, source: String,
                       target_lang: String, voice: Option<String>, keep_background: Option<bool>,
                       mode: Option<String>) -> R<Project> {
+    let ub = user_base(&st)?;
     if langs::get(&target_lang).is_none() {
         return Err("BAD_LANG".into());
     }
@@ -199,7 +244,7 @@ pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String
         source_lang: None, duration_ms: 0, status: Status::Draft, stage: String::new(), progress: 0.0,
         error: None, parts: vec![], output: None,
     };
-    project::save(&st.base, &p).map_err(e)?;
+    project::save(&ub, &p).map_err(e)?;
     Ok(p)
 }
 
@@ -210,9 +255,10 @@ fn chrono_now() -> i64 {
 /// "Boshlash": avval obuna serverda tekshiriladi, keyin jarayon fonda ishlaydi.
 #[tauri::command]
 pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+    let ub = user_base(&st)?;
     let rkey = key(&st)?;
     let token = st.secrets.get("session").ok_or("SESSION_EXPIRED")?;
-    let sub = auth::check(&token, &auth::device_id(&st.base)).await.map_err(|x| {
+    let sub = auth::check(&token, &auth::device_id(&ub)).await.map_err(|x| {
         if x.to_string() == "SESSION_EXPIRED" {
             st.secrets.delete("session");
         }
@@ -221,7 +267,7 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
     if !sub.allowed {
         return Err(format!("SUB_{}", sub.reason.unwrap_or_else(|| "expired".into()).to_uppercase()));
     }
-    let mode = project::load(&st.base, &id).map_err(e)?.mode;
+    let mode = project::load(&ub, &id).map_err(e)?.mode;
     if mode == "pro" && sub.tier.as_deref() != Some("pro") {
         return Err("PRO_REQUIRED".into());
     }
@@ -237,19 +283,30 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
     let lib = crate::selftest::ort_lib(&res_dir);
     let emitter = app.clone();
     let ctx = Ctx {
-        base: st.base.clone(),
+        base: ub.clone(),
         runtime_lib: lib,
         model: res_dir.join("vocals.onnx"),
-        client: Client::new(&rkey),
+        client: {
+            let (lb, lid, la) = (ub.clone(), id.clone(), app.clone());
+            Client::new(&rkey).with_log(move |m| {
+                pipeline::project_log(&lb, &lid, m);
+                let _ = la.emit("progress", json!({"id": lid, "detail": m}));
+            })
+        },
         cancel,
         emit: Arc::new(move |v| {
             let _ = emitter.emit("progress", v);
         }),
     };
-    let base = st.base.clone();
+    let base = ub.clone();
     let app2 = app.clone();
+    pipeline::project_log(&ub, &id, &format!("=== boshlandi (Dublix {}) ===", env!("CARGO_PKG_VERSION")));
     tauri::async_runtime::spawn(async move {
         let result = pipeline::run(&ctx, &id).await;
+        match &result {
+            Ok(()) => pipeline::project_log(&base, &id, "=== tayyor ==="),
+            Err(err) => pipeline::project_log(&base, &id, &format!("=== to'xtadi: {err:#}")),
+        }
         if let Ok(mut p) = project::load(&base, &id) {
             if let Err(err) = &result {
                 let msg = pipeline::friendly_error(err);
@@ -297,13 +354,14 @@ pub fn running_project(st: State<'_, AppState>) -> Option<String> {
 
 #[tauri::command]
 pub fn delete_project(st: State<'_, AppState>, id: String) -> R<()> {
+    let ub = user_base(&st)?;
     if st.running.lock().unwrap().as_ref().map(|x| x.0 == id).unwrap_or(false) {
         return Err("BUSY".into());
     }
     if id.contains("..") || id.contains('/') || id.contains('\\') {
         return Err("BAD_ID".into());
     }
-    std::fs::remove_dir_all(project::dir(&st.base, &id)).map_err(e)
+    std::fs::remove_dir_all(project::dir(&ub, &id)).map_err(e)
 }
 
 /// Natijani foydalanuvchi tanlagan joyga nusxalash.
@@ -331,13 +389,14 @@ pub fn recover(base: &std::path::Path) {
 /// Kutilayotgan part uchun tarjima prompti va (tarjima bo'lsa) TTS matni.
 #[tauri::command]
 pub fn manual_info(st: State<'_, AppState>, id: String) -> R<Value> {
-    let p = project::load(&st.base, &id).map_err(e)?;
+    let ub = user_base(&st)?;
+    let p = project::load(&ub, &id).map_err(e)?;
     let Some(w) = p.waiting.clone() else { return Ok(json!(null)) };
     let Some(part) = w.part else { return Ok(json!({"kind": w.kind})) };
-    let segs = pipeline::part_segments(&st.base, &id, part).map_err(e)?;
+    let segs = pipeline::part_segments(&ub, &id, part).map_err(e)?;
     let mut out = json!({"kind": w.kind, "part": part, "count": segs.len(),
                          "prompt": manual::translation_prompt(&p.target_lang, &segs)});
-    let tr = pipeline::part_dir(&st.base, &id, part).join("translated.srt");
+    let tr = pipeline::part_dir(&ub, &id, part).join("translated.srt");
     if let Ok(t) = std::fs::read_to_string(&tr) {
         out["tts_text"] = json!(manual::tts_text(&crate::srt::parse(&t)));
     }
@@ -346,31 +405,33 @@ pub fn manual_info(st: State<'_, AppState>, id: String) -> R<Value> {
 
 #[tauri::command]
 pub fn submit_translation(st: State<'_, AppState>, id: String, part: usize, text: String) -> R<Value> {
-    let segs = pipeline::part_segments(&st.base, &id, part).map_err(e)?;
+    let ub = user_base(&st)?;
+    let segs = pipeline::part_segments(&ub, &id, part).map_err(e)?;
     let texts = manual::parse_translation(&text, segs.len())?;
     let tr: Vec<crate::srt::Seg> = segs
         .iter()
         .zip(texts)
         .map(|(s, t)| crate::srt::Seg { start_ms: s.start_ms, end_ms: s.end_ms, text: t, speaker: None })
         .collect();
-    let d = pipeline::part_dir(&st.base, &id, part);
+    let d = pipeline::part_dir(&ub, &id, part);
     std::fs::write(d.join("translated.srt"), crate::srt::format(&tr)).map_err(e)?;
     let _ = std::fs::remove_file(d.join("clips.json"));
-    let mut p = project::load(&st.base, &id).map_err(e)?;
+    let mut p = project::load(&ub, &id).map_err(e)?;
     p.waiting = Some(project::Waiting { kind: "audio".into(), part: Some(part) });
     p.stage = "wait_audio".into();
-    project::save(&st.base, &p).map_err(e)?;
+    project::save(&ub, &p).map_err(e)?;
     Ok(json!({"tts_text": manual::tts_text(&tr)}))
 }
 
 #[tauri::command]
 pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: String) -> R<()> {
+    let ub = user_base(&st)?;
     let src = std::path::Path::new(&path);
     if !src.exists() {
         return Err("FILE_NOT_FOUND".into());
     }
     let ext = src.extension().and_then(|x| x.to_str()).unwrap_or("audio").to_lowercase();
-    let d = pipeline::part_dir(&st.base, &id, part);
+    let d = pipeline::part_dir(&ub, &id, part);
     if let Some(old) = pipeline::manual_audio(&d) {
         let _ = std::fs::remove_file(old);
     }
@@ -382,12 +443,13 @@ pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: Stri
 // ------------------------------------------------------------ 3-rejim (Pro)
 #[tauri::command]
 pub fn submit_voices(st: State<'_, AppState>, id: String, voices: std::collections::BTreeMap<String, String>) -> R<()> {
-    let mut p = project::load(&st.base, &id).map_err(e)?;
+    let ub = user_base(&st)?;
+    let mut p = project::load(&ub, &id).map_err(e)?;
     if p.speakers.iter().any(|s| voices.get(&s.id).map(|v| v.is_empty()).unwrap_or(true)) {
         return Err("NO_VOICE".into());
     }
     p.voices = voices;
-    project::save(&st.base, &p).map_err(e)
+    project::save(&ub, &p).map_err(e)
 }
 
 // ------------------------------------------------------------ tizim oynalari (Rust orqali — ishonchli)
@@ -433,5 +495,76 @@ pub async fn save_file(app: AppHandle, from: String) -> R<bool> {
     match rx.await.map_err(e)? {
         Some(to) => std::fs::copy(&from, to).map(|_| true).map_err(e),
         None => Ok(false),
+    }
+}
+
+/// Loyiha logini tizim dasturida ochish.
+#[tauri::command]
+pub fn open_log(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+    let f = project::dir(&user_base(&st)?, &id).join("log.txt");
+    if !f.exists() {
+        return Err("FILE_NOT_FOUND".into());
+    }
+    app.opener().open_path(f.to_string_lossy().to_string(), None::<&str>).map_err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(dir: &std::path::Path) -> AppState {
+        AppState { base: dir.to_path_buf(), secrets: Secrets::new(dir), running: Mutex::new(None) }
+    }
+
+    #[test]
+    fn accounts_are_isolated_and_legacy_migrates_once() {
+        let tag = uuid::Uuid::new_v4().to_string()[..8].to_string();
+        let dir = std::env::temp_dir().join(format!("dublix_users_{tag}"));
+        let st = state(&dir);
+        // eski versiya: umumiy loyiha va umumiy kalit
+        std::fs::create_dir_all(dir.join("projects/old1")).unwrap();
+        std::fs::write(dir.join("projects/old1/project.json"), "{}").unwrap();
+        st.secrets.set("replicate", "r8_legacy_key_000");
+        let (a, b) = (format!("Ali{tag}"), format!("vali{tag}"));
+
+        // 1-akkaunt kiradi -> eski ma'lumotlar unga o'tadi
+        st.secrets.set("username", &a);
+        migrate_legacy(&st, &a);
+        let ua = user_base(&st).unwrap();
+        assert!(ua.join("projects/old1/project.json").exists());
+        assert!(!dir.join("projects").exists());
+        assert_eq!(key(&st).unwrap(), "r8_legacy_key_000");
+        assert!(st.secrets.get("replicate").is_none());
+
+        // 2-akkaunt: bo'sh, kalit yo'q, 1-akkauntnikini ko'rmaydi
+        st.secrets.set("username", &b);
+        migrate_legacy(&st, &b);
+        let ub = user_base(&st).unwrap();
+        assert_ne!(ua, ub);
+        assert!(project::list(&ub).is_empty());
+        assert_eq!(key(&st).unwrap_err(), "NO_REPLICATE_KEY");
+        st.secrets.set(&key_name(&st).unwrap(), "r8_vali_key_111");
+
+        // 1-akkauntga qaytish: o'z kaliti
+        st.secrets.set("username", &a);
+        assert_eq!(key(&st).unwrap(), "r8_legacy_key_000");
+        st.secrets.set("username", &b);
+        assert_eq!(key(&st).unwrap(), "r8_vali_key_111");
+
+        // username bo'lmasa — hech qaysi papka ochilmaydi
+        st.secrets.delete("username");
+        assert_eq!(user_base(&st).unwrap_err(), "SESSION_EXPIRED");
+
+        for u in [&a, &b] {
+            st.secrets.delete(&format!("replicate:{}", safe_user(u)));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn safe_user_names() {
+        assert_eq!(safe_user("Ali_01"), "ali_01");
+        assert_eq!(safe_user("../x"), "x");
+        assert_eq!(safe_user(""), "user");
     }
 }

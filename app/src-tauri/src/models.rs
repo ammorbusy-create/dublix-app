@@ -48,9 +48,12 @@ pub async fn transcribe(c: &Client, audio: &Path, lang: Option<&str>, diarize: b
     }
     let words = parse_words(&out);
     if words.is_empty() {
+        c.note(&format!("SRT: so'z topilmadi. Javob boshi: {}", out.to_string().chars().take(300).collect::<String>()));
         bail!("SRT: so'zlar topilmadi");
     }
     let language = find_str(&out, &["language_code", "language", "detected_language"]);
+    let speakers: std::collections::BTreeSet<_> = words.iter().filter_map(|w| w.speaker.clone()).collect();
+    c.note(&format!("SRT: {} so'z, til: {}, gapiruvchilar: {}", words.len(), language.as_deref().unwrap_or("?"), speakers.len().max(1)));
     Ok(Transcript { words, language })
 }
 
@@ -254,11 +257,18 @@ Return ONLY a JSON array of strings with exactly {} items, in the same order.",
             let text = replicate::output_text(&c.run(config::MODEL_TRANSLATE, Value::Object(input)).await?);
             match parse_json_array(&text) {
                 Some(v) if v.len() == chunk.len() => {
+                    c.note(&format!("tarjima: {} ta qator tayyor", v.len()));
                     result = Some(v);
                     break;
                 }
-                _ if attempt == 2 => bail!("tarjima: javob formati noto'g'ri"),
-                _ => continue,
+                got => c.note(&format!(
+                    "tarjima: javob formati mos emas ({} qator kutildi, {} keldi), urinish {}/3. Javob boshi: {}",
+                    chunk.len(), got.map(|v| v.len()).unwrap_or(0), attempt + 1,
+                    text.chars().take(300).collect::<String>().replace('\n', " ")
+                )),
+            }
+            if attempt == 2 {
+                bail!("tarjima: javob formati noto'g'ri");
             }
         }
         out.extend(result.unwrap());
@@ -315,7 +325,14 @@ pub async fn tts(c: &Client, text: &str, voice: &str, lang_code: &str, dest: &Pa
         }
     }
     let out = c.run(config::MODEL_TTS, Value::Object(input)).await?;
-    let url = replicate::first_url(&out).ok_or_else(|| anyhow!("TTS: audio URL yo'q"))?;
+    let url = match replicate::first_url(&out) {
+        Some(u) => u,
+        None => {
+            c.note(&format!("TTS: audio URL topilmadi. Javob: {}", out.to_string().chars().take(300).collect::<String>()));
+            bail!("TTS: audio URL yo'q");
+        }
+    };
+    c.note(&format!("TTS ({voice}): {} belgi → audio", text.chars().count()));
     c.download(&url, dest).await
 }
 

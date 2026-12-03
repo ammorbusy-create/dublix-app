@@ -145,7 +145,11 @@ function shell() {
     h("main", { class: "main", id: "main" }, page()));
 }
 function go(route, id) { S.route = route; S.projectId = id || null; S.onDropAudio = null; stopAudio(); render(); }
-async function doLogout() { await invoke("logout"); S.auth = { logged_in: false }; render(); }
+async function doLogout() {
+  await invoke("logout");
+  S.auth = { logged_in: false }; S.live = {}; S.hasKey = false; S.voices = null; S.voicesErr = null; S.route = "projects";
+  render();
+}
 
 function page() {
   if (S.route === "new") return newPage();
@@ -455,6 +459,7 @@ function projectPage() {
     else if (status !== "done" && !waiting) actions.append(h("button", { class: "btn primary", onclick: async () => {
       try { await invoke("start_project", { id: p.id }); S.live[p.id] = { status: "running", progress: p.progress, stage: p.stage }; draw(); }
       catch (x) { handleStartError(x); } } }, p.parts.length ? t("resume") : t("start")));
+    actions.append(h("button", { class: "btn ghost", title: "log.txt", onclick: () => invoke("open_log", { id: p.id }).catch((x) => toast(errText(x), true)) }, "📄 " + t("log")));
     if (!running) actions.append(h("button", { class: "btn ghost danger", onclick: () => modal({ title: t("delete_q"), text: t("delete_q2"),
       actions: [{ label: t("no") }, { label: t("delete"), cls: "primary", fn: async () => { await invoke("delete_project", { id: p.id }); go("projects"); } }] }) }, t("delete")));
 
@@ -471,6 +476,7 @@ function projectPage() {
       h("div", { class: "row" }, statusBadge(status), h("div", { class: "grow muted small" }, (running || waiting) ? t("st_" + stage) || "" : ""), h("b", {}, Math.round(progress * 100) + "%")),
       h("div", { class: "bar big", style: "margin-top:12px" }, h("i", { style: `width:${progress * 100}%` })),
       running && h("div", { class: "stages" }, STAGES.map((s, i) => h("div", { class: "stage" + (i === si ? " on" : i < si ? " done" : "") }, h("i"), t("st_" + s)))),
+      running && h("div", { class: "detail-line" }, live.detail || ""),
       (live.error || p.error) && status === "error" && h("div", { class: "err", style: "margin-top:12px" }, errText(live.error || p.error))));
 
     if (waiting) out.push(waitingCard(p, draw));
@@ -550,6 +556,13 @@ async function refreshKey() { S.hasKey = await invoke("has_replicate_key"); }
 
 T.event.listen("progress", (e) => {
   const v = e.payload;
+  if (v.detail) {  // Replicate holati / log qatori — sahifani qayta chizmasdan
+    const cur = S.live[v.id] || {};
+    S.live[v.id] = { ...cur, detail: v.detail };
+    const el = document.querySelector(".detail-line");
+    if (el && S.route === "project" && S.projectId === v.id) el.textContent = v.detail;
+    return;
+  }
   const cur = S.live[v.id] || {};
   S.live[v.id] = { ...cur, ...v, status: v.status || cur.status || "running" };
   if (v.final) delete S.live[v.id].final;

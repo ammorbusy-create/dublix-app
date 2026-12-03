@@ -20,7 +20,7 @@ async fn main() {
     if project::load(&base, "e2e").is_err() {
         project::save(&base, &p).unwrap();
     }
-    let client = Client::new("test-key");
+    let client = Client::new("test-key").with_log(|m| eprintln!("    LOG {m}"));
     let ctx = pipeline::Ctx {
         base: base.clone(), runtime_lib: a[3].clone().into(), model: a[4].clone().into(), client: client.clone(),
         cancel: Arc::new(AtomicBool::new(false)),

@@ -33,6 +33,9 @@ impl Ctx {
         Ok(())
     }
     fn update(&self, p: &mut Project, stage: &str, progress: f32) {
+        if p.stage != stage {
+            project_log(&self.base, &p.id, &format!("bosqich: {stage} ({:.0}%)", progress * 100.0));
+        }
         p.stage = stage.to_string();
         p.progress = progress.clamp(0.0, 1.0);
         let _ = project::save(&self.base, p);
@@ -41,6 +44,17 @@ impl Ctx {
 }
 
 const TTS_CHUNK_CHARS: usize = 2500;
+
+/// Loyiha logiga yozish (projects/<id>/log.txt).
+pub fn project_log(base: &Path, id: &str, msg: &str) {
+    use std::io::Write;
+    let f = project::dir(base, id).join("log.txt");
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (h, m, sec) = ((t / 3600 + 5) % 24, t / 60 % 60, t % 60); // Toshkent vaqti
+    if let Ok(mut fh) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+        let _ = writeln!(fh, "{h:02}:{m:02}:{sec:02}  {msg}");
+    }
+}
 
 /// Foydalanuvchidan javob kutilmoqda (xato emas): loyiha "waiting" holatiga o'tadi.
 pub const WAITING: &str = "WAITING";
@@ -630,6 +644,8 @@ pub fn friendly_error(e: &anyhow::Error) -> String {
         "CANCELED".into()
     } else if s.ends_with(WAITING) {
         WAITING.into()
+    } else if s.contains("TIMEOUT:") {
+        "TIMEOUT".into()
     } else {
         s.chars().take(400).collect()
     }

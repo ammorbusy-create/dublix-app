@@ -19,6 +19,14 @@ pub struct Client {
     http: reqwest::Client,
     token: String,
     schemas: std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Schema>>>>,
+    log: Option<std::sync::Arc<dyn Fn(&str) + Send + Sync>>,
+}
+
+/// Bitta prediction uchun eng ko'p kutish.
+const PREDICTION_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+fn mmss(d: Duration) -> String {
+    format!("{}:{:02}", d.as_secs() / 60, d.as_secs() % 60)
 }
 
 /// So'rov ko'p bo'lsa (429) yoki vaqtincha xato (5xx) bo'lsa kutib qayta urinish.
@@ -85,7 +93,19 @@ impl Client {
             .connect_timeout(Duration::from_secs(20))
             .build()
             .expect("http");
-        Self { http, token: token.trim().to_string(), schemas: Default::default() }
+        Self { http, token: token.trim().to_string(), schemas: Default::default(), log: None }
+    }
+
+    /// Har bir qadamni (prediction holati, 429 kutish, xato) yozib boruvchi funksiya.
+    pub fn with_log(mut self, f: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.log = Some(std::sync::Arc::new(f));
+        self
+    }
+
+    pub fn note(&self, msg: &str) {
+        if let Some(l) = &self.log {
+            l(msg);
+        }
     }
 
     fn auth(&self, r: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -104,6 +124,8 @@ impl Client {
             match res {
                 Err(e) if attempt + 1 < MAX_TRIES => match rate_wait(&e, attempt) {
                     Some(d) => {
+                        let why = if e.to_string().starts_with("RATE_LIMIT") { "429 (ko'p so'rov)" } else { "vaqtincha xato" };
+                        self.note(&format!("Replicate: {why} — {} s kutib qayta urinamiz ({}/{})", d.as_secs(), attempt + 1, MAX_TRIES));
                         tokio::time::sleep(d).await;
                         attempt += 1;
                     }
@@ -196,9 +218,12 @@ impl Client {
                 Ok(v) => return Ok(v),
                 Err(e) => {
                     let s = e.to_string();
-                    if s.contains("REPLICATE_KEY_INVALID") || s.contains("REPLICATE_NO_CREDIT") || s.contains("422") || s.contains("RATE_LIMIT") {
+                    if s.contains("REPLICATE_KEY_INVALID") || s.contains("REPLICATE_NO_CREDIT") || s.contains("422")
+                        || s.contains("RATE_LIMIT") || s.starts_with("TIMEOUT")
+                    {
                         return Err(e);
                     }
+                    self.note(&format!("{model}: xato, qayta urinamiz ({}/3): {}", attempt + 1, s.chars().take(200).collect::<String>()));
                     last_err = Some(e);
                 }
             }
@@ -216,24 +241,39 @@ impl Client {
             })
             .await?;
         let started = std::time::Instant::now();
+        let id = p.get("id").and_then(Value::as_str).unwrap_or("?").to_string();
+        let mut last_status = String::new();
         loop {
-            match p.get("status").and_then(Value::as_str).unwrap_or("") {
+            let status = p.get("status").and_then(Value::as_str).unwrap_or("").to_string();
+            if status != last_status {
+                self.note(&format!("{model} [{id}]: {status} · {}", mmss(started.elapsed())));
+                last_status = status.clone();
+            }
+            match status.as_str() {
                 "succeeded" => return Ok(p.get("output").cloned().unwrap_or(Value::Null)),
                 "failed" | "canceled" | "aborted" => {
                     bail!("{model}: {}", p.get("error").map(|e| e.to_string()).unwrap_or_else(|| "xato".into()))
                 }
                 _ => {}
             }
-            if started.elapsed() > Duration::from_secs(1800) {
-                bail!("{model}: vaqt tugadi");
+            if started.elapsed() > PREDICTION_TIMEOUT {
+                // pul ketmasligi uchun bekor qilamiz
+                let _ = self.auth(self.http.post(format!("{}/predictions/{id}/cancel", base()))).send().await;
+                self.note(&format!("{model} [{id}]: {} da javob bermadi — bekor qilindi (holat: {status})", mmss(started.elapsed())));
+                bail!("TIMEOUT: {model} ({status})");
             }
-            tokio::time::sleep(Duration::from_millis(1500)).await;
+            // tekshirish oralig'i asta-sekin uzayadi (429 bo'lmasligi uchun)
+            let el = started.elapsed().as_secs();
+            let wait = if el < 30 { 1500 } else if el < 120 { 3000 } else { 5000 };
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            if el >= 30 && el % 30 < 5 {
+                self.note(&format!("{model} [{id}]: {status} · {}", mmss(started.elapsed())));
+            }
             let url = p
                 .pointer("/urls/get")
                 .and_then(Value::as_str)
                 .map(String::from)
-                .or_else(|| p.get("id").and_then(Value::as_str).map(|id| format!("{}/predictions/{id}", base())))
-                .ok_or_else(|| anyhow!("prediction id yo'q"))?;
+                .unwrap_or_else(|| format!("{}/predictions/{id}", base()));
             p = self.send(|| self.auth(self.http.get(&url))).await?;
         }
     }
