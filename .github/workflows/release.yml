@@ -156,7 +156,8 @@ jobs:
         run: |
           if [ -z "$PUBLIC_TOKEN" ]; then echo "RELEASE_TOKEN yo'q — public repoga nusxalanmadi"; exit 0; fi
           cd src-tauri/target/${{ matrix.target }}/release/bundle
-          FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null)
+          FILES=$(ls dmg/*.dmg nsis/*.exe 2>/dev/null || true)
+          [ -n "$FILES" ] || { echo "bundle topilmadi"; exit 1; }
           export GH_TOKEN="$PUBLIC_TOKEN"
           gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file "$GITHUB_WORKSPACE/.github/release-notes.md" || true
           gh release upload "$TAG" $FILES -R "$PUBLIC_REPO" --clobber
