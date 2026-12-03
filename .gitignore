@@ -13,3 +13,4 @@ app/src-tauri/resources/*
 app/src-tauri/gen/
 app/dist/
 app/src-tauri/redist/
+app/.cache/

@@ -18,7 +18,10 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
-  # Qaysi versiyalar yig'ilishini tanlaydi. Commit xabarida "[only: macOS-AppleSilicon]" (vergul bilan bir nechta) bo'lsa — faqat o'shalar.
+  # Qaysi versiyalar yig'ilishini tanlaydi:
+  #   oddiy holat  -> faqat Windows (Mac .dmg lar o'z Mac'ingizda: bash app/scripts/build-mac.sh --upload)
+  #   "[mac]"      -> Windows + ikkala Mac
+  #   "[only: macOS-Intel, Windows]" -> faqat ko'rsatilganlar
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -39,12 +42,14 @@ jobs:
           ]
           JSON
           ONLY=$(printf '%s' "$MSG" | grep -oE '\[only: *[^]]+\]' | head -1 | sed -E 's/\[only: *//; s/\]//' || true)
-          python3 - "$ONLY" <<'PY'
+          python3 - "$ONLY" "$MSG" <<'PY'
           import json, os, sys
           items = json.load(open("all.json"))
           only = [x.strip() for x in sys.argv[1].split(",") if x.strip()]
           if only:
               items = [i for i in items if i["label"] in only] or items
+          elif "[mac]" not in sys.argv[2]:
+              items = [i for i in items if i["label"] == "Windows"]
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write("matrix=" + json.dumps({"include": items}) + "\n")
           print(json.dumps(items, indent=1))

@@ -84,22 +84,27 @@ if (placeholder) {
   }
   const hash = createHash("sha256").update(fs.readFileSync(model)).digest("hex");
   if (hash !== MODEL_SHA256) throw new Error("vocals.onnx: sha256 mos emas " + hash);
-  // ONNX Runtime (rasmiy PyPI paketidan)
+  // ONNX Runtime (rasmiy PyPI paketidan). Har bir arxitektura uchun alohida keshlanadi:
+  // bir kompyuterda bir nechta arxitektura ketma-ket yig'ilsa, noto'g'ri fayl tushib qolmasin.
   const ortPath = path.join(res, ortName);
-  if (!fs.existsSync(ortPath) || fs.statSync(ortPath).size < 1e6) {
+  const cacheDir = path.join(root, ".cache", "ort", triple);
+  const cached = path.join(cacheDir, ortName);
+  if (!fs.existsSync(cached) || fs.statSync(cached).size < 1e6) {
+    fs.mkdirSync(cacheDir, { recursive: true });
     const tag = triple.includes("windows") ? "win_amd64" : triple.startsWith("aarch64-apple") ? "macosx_13_0_arm64"
       : triple.startsWith("x86_64-apple") ? "macosx_13_0_x86_64" : "manylinux_2_27_x86_64";
     const meta = await (await fetch(`https://pypi.org/pypi/onnxruntime/${ORT_VERSION}/json`)).json();
     const wheel = meta.urls.find((u) => u.filename.includes("-cp312-") && u.filename.includes(tag));
     if (!wheel) throw new Error("onnxruntime wheel topilmadi: " + tag);
-    const whl = path.join(res, "ort.whl");
+    const whl = path.join(cacheDir, "ort.whl");
     await download(wheel.url, whl);
     const want = triple.includes("windows") ? "onnxruntime/capi/onnxruntime.dll"
       : triple.includes("apple") ? `onnxruntime/capi/libonnxruntime.${ORT_VERSION}.dylib` : `onnxruntime/capi/libonnxruntime.so.${ORT_VERSION}`;
     const py = process.platform === "win32" ? "python" : "python3";
-    execSync(`${py} -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); open(sys.argv[3],'wb').write(z.read(sys.argv[2]))" "${whl}" "${want}" "${ortPath}"`, { stdio: "inherit" });
+    execSync(`${py} -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); open(sys.argv[3],'wb').write(z.read(sys.argv[2]))" "${whl}" "${want}" "${cached}"`, { stdio: "inherit" });
     fs.rmSync(whl);
   }
+  fs.copyFileSync(cached, ortPath);
 }
 // Windows: ONNX Runtime uchun Microsoft C++ runtime fayllari (ilova yoniga qo'yiladi; VC++ Redistributable o'rnatish shart bo'lmaydi)
 if (triple.includes("windows")) {

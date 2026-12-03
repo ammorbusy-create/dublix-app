@@ -1,0 +1,47 @@
+name: Publish
+
+# "publish" branch'ga push qilinganda: shu (private) repodagi v<versiya> Release fayllarini
+# qayta build qilmasdan public "dublix-releases" repoga ko'chiradi. Linux'da ishlaydi — arzon.
+# Kerak: Settings > Secrets > Actions > RELEASE_TOKEN (dublix-releases uchun Contents: Read and write).
+on:
+  push:
+    branches: [publish]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'engineerammor/dublix-releases' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versiya
+        run: echo "TAG=v$(node -p "require('./app/src-tauri/tauri.conf.json').version")" >> "$GITHUB_ENV"
+      - name: Private Release'dan yuklab olish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p files
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files -p "*.dmg" -p "*.exe"
+          ls -lh files
+      - name: Public repoga joylash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::RELEASE_TOKEN secret qo'shilmagan"; exit 1; fi
+          gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file .github/release-notes.md
+          gh release edit "$TAG" -R "$PUBLIC_REPO" --notes-file .github/release-notes.md --latest
+          gh release upload "$TAG" files/* -R "$PUBLIC_REPO" --clobber
+          echo "https://github.com/$PUBLIC_REPO/releases/tag/$TAG"
+      - name: Xato bo'lsa — Issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Publish xato ($TAG)" \
+            --body "Publish workflow xato berdi. RELEASE_TOKEN to'g'ri qo'shilganini va dublix-releases uchun Contents: Read and write huquqi borligini tekshiring. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

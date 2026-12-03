@@ -26,13 +26,25 @@ assets/   Ikonka (SVG)
 5. Tayyor partlar darhol ko'rsatiladi, oxirida hammasi bitta videoga ulanadi.
 
 ## Yangi versiya chiqarish
-`app/src-tauri/tauri.conf.json` dagi `version` ni oshiring (masalan `0.1.1`), keyin:
-```bash
-git push origin main:build
-```
-GitHub Actions taxminan 20–30 daqiqada Windows `.exe` va macOS `.dmg` (Apple Silicon va Intel) fayllarini yasaydi va shu reponing **Releases** bo'limiga qo'yadi. Keyin fayllar public `dublix-releases` repoga ko'chiriladi. Build xato bersa, xato logi **Issues** bo'limida paydo bo'ladi.
+1. `app/src-tauri/tauri.conf.json` dagi `version` ni oshiring (masalan `0.2.2`) va `main` ga push qiling.
+2. **Windows** (GitHub'da, ~10 daqiqa):
+   ```bash
+   git push origin main:build
+   ```
+   Commit xabarida `[mac]` bo'lsa, Mac versiyalari ham GitHub'da yig'iladi (qimmat: Mac daqiqalari 10× hisoblanadi).
+3. **Mac** (o'z Mac'ingizda, tekin) — Terminal'da loyiha papkasida:
+   ```bash
+   bash app/scripts/build-mac.sh --upload
+   ```
+   Ikkala `.dmg` (Apple Silicon + Intel) yig'iladi, M-chipli Mac'da ilova ishga tushirib tekshiriladi va public sahifaga yuklanadi. Token so'raladi (pastda).
+4. **Windows .exe ni public sahifaga** (Linux'da, arzon):
+   ```bash
+   git push origin main:publish
+   ```
 
-Server manzili va bot havolasi `.github/workflows/release.yml` faylidagi `env` bo'limida turadi. Ularni repo Variables'da (`DUBLIX_API_BASE`, `DUBLIX_BOT_URL`) ham berish mumkin.
+### Bir martalik: token
+GitHub → Settings → Developer settings → **Fine-grained tokens → Generate new token**: faqat `dublix-releases` repo, **Contents: Read and write**.
+Shu tokenni **private** `dublix` repo → Settings → Secrets and variables → Actions → **New repository secret** → nom `RELEASE_TOKEN` ga qo'ying. `build-mac.sh --upload` ham shu tokenni so'raydi.
 
 ## Lokal ishga tushirish (dasturchi uchun)
 ```bash
