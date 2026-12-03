@@ -192,3 +192,26 @@ video { width: 100%; border-radius: var(--r-sm); background: #000; margin-top: 1
 .switch:before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
 .switch:checked { background: var(--fg); }
 .switch:checked:before { transform: translateX(18px); background: var(--bg); }
+
+/* rejimlar */
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.mode { text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); cursor: pointer; font: inherit; color: inherit; transition: border-color .15s, box-shadow .15s; }
+.mode:hover { border-color: var(--line2); }
+.mode.on { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+.mode.locked { opacity: .65; }
+.pro-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 11px; font-weight: 700; letter-spacing: .03em; }
+/* kutish kartasi */
+.wait-card { border-color: var(--fg); margin-top: 16px; }
+.steps-mini { display: flex; gap: 14px; justify-content: flex-end; font-size: 12.5px; color: var(--fg3); }
+.steps-mini .on { color: var(--fg); font-weight: 600; }
+.steps-mini .done { color: var(--ok); }
+.copy-block { position: relative; }
+.copy-block .copy-btn { position: absolute; top: 8px; right: 8px; }
+textarea.input { height: auto; padding: 12px 14px; resize: vertical; line-height: 1.5; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.speakers { display: grid; gap: 10px; }
+.speaker { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); flex-wrap: wrap; }
+.speaker .av { width: 34px; height: 34px; border-radius: 999px; background: var(--fg); color: var(--bg); display: grid; place-items: center; font-weight: 700; flex: none; }
+.speaker .nm { font-weight: 600; }
+.speaker select.input { height: 36px; }
+.badge.waiting { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
