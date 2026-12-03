@@ -104,16 +104,36 @@ ADMIN_FIELDS = {
 }
 
 
+_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
+
+
+def redact(text):
+    """Bot tokeni hech qachon logga tushmasin."""
+    t = str(text)
+    if config.BOT_TOKEN:
+        t = t.replace(config.BOT_TOKEN, "<TOKEN>")
+    return _TOKEN_RE.sub("bot<TOKEN>", t)
+
+
 class Telegram:
+    """Tashqi so'rov (PythonAnywhere bepul tarifida proksi orqali). Proksi 503/uzilish bo'lsa — qisqa qayta urinish."""
+
     def call(self, method, **params):
-        try:
-            r = requests.post(
-                f"https://api.telegram.org/bot{config.BOT_TOKEN}/{method}", json=params, timeout=15
-            )
-            return r.json()
-        except Exception as e:  # tarmoq xatosi botni yiqitmasin
-            print("telegram xato:", method, e)
-            return {"ok": False}
+        last = None
+        for attempt in range(3):
+            try:
+                r = requests.post(
+                    f"https://api.telegram.org/bot{config.BOT_TOKEN}/{method}", json=params, timeout=(5, 10)
+                )
+                return r.json()
+            except (requests.exceptions.ProxyError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+                last = e
+                time.sleep(0.6 * (attempt + 1))
+            except Exception as e:  # tarmoq xatosi botni yiqitmasin
+                last = e
+                break
+        print("telegram xato:", method, redact(last))
+        return {"ok": False}
 
 
 def fmt_dt(ts):
@@ -179,10 +199,11 @@ def admin_kb():
 
 class Bot:
     BC_BATCH = 20          # bitta chaqiruvda nechta xabar
-    BC_BUDGET = 3.0        # soniya
+    BC_BUDGET = 2.0        # soniya
 
     def __init__(self, tg=None):
         self.tg = tg or Telegram()
+        self.buffer = None
 
     # ---------- yordamchi ----------
     def lang(self, tg_id):
@@ -198,7 +219,25 @@ class Bot:
             kb = main_menu(self.lang(chat), self.is_admin(chat))
         if kb:
             p["reply_markup"] = kb
+        if self.buffer is not None:   # webhook ichida: yig'amiz (oxirgisi webhook javobi bo'lib ketadi)
+            self.buffer.append(p)
+            return {"ok": True}
         return self.tg.call("sendMessage", **p)
+
+    def handle_webhook(self, update):
+        """Webhook: javoblar yig'iladi. Oxirgisi Telegram so'roviga JAVOB ICHIDA qaytariladi —
+        tashqi so'rov (proksi) kerak emas, shuning uchun proksi ishlamasa ham foydalanuvchi javob oladi.
+        Oldingilari (bo'lsa) oddiy yo'l bilan, tartib saqlangan holda yuboriladi."""
+        self.buffer = []
+        try:
+            self.handle(update)
+        finally:
+            msgs, self.buffer = self.buffer, None
+        for p in msgs[:-1]:
+            self.tg.call("sendMessage", **p)
+        if msgs:
+            return {"method": "sendMessage", **msgs[-1]}
+        return None
 
     def is_owner(self, tg_id):
         return tg_id in config.ADMIN_IDS

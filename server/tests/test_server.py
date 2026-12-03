@@ -50,6 +50,10 @@ def msg(uid, text=None, **kw):
 def send(client, update):
     r = client.post("/tg/testsecret", json=update, headers={"X-Telegram-Bot-Api-Secret-Token": "testsecret"})
     assert r.status_code == 200
+    # webhook javobi ichidagi xabar ham "yuborilgan" deb hisoblanadi
+    if r.is_json and r.get_json() and r.get_json().get("method") == "sendMessage":
+        j = dict(r.get_json())
+        appmod.bot.tg.calls.append((j.pop("method"), j))
 
 
 def register(client, uid, name, pw):
@@ -332,3 +336,34 @@ def test_broadcast(env):
     assert len(copies) == len(targets)                             # hech kimga ikki marta emas
     assert db.running_broadcast() is None
     assert any("Tarqatish tugadi" in (t or "") for t in tg.texts(999))
+
+
+
+def test_webhook_reply_and_proxy_failure(env):
+    """Proksi ishlamasa ham (tashqi so'rov xato) foydalanuvchi oxirgi javobni webhook javobi orqali oladi."""
+    client, tg = env
+
+    class DeadTG(FakeTG):
+        def call(self, method, **p):
+            self.calls.append((method, p))
+            return {"ok": False}
+
+    appmod.bot.tg = DeadTG()
+    db.set_lang(42, "uz")
+    r = client.post("/tg/testsecret", json=msg(42, "❓ Yordam"), headers={"X-Telegram-Bot-Api-Secret-Token": "testsecret"})
+    j = r.get_json()
+    assert j["method"] == "sendMessage" and j["chat_id"] == 42
+    assert "t.me" in str(j["reply_markup"])          # oxirgi xabar: kanal tugmasi
+    # birinchi xabar (yordam matni) tashqi yo'l bilan urinildi
+    assert any(m == "sendMessage" and "Akkaunt oching" in p["text"] for m, p in appmod.bot.tg.calls)
+
+
+def test_token_is_redacted():
+    import bot as b
+    old = b.config.BOT_TOKEN
+    b.config.BOT_TOKEN = "123456:ABC-def_ghi"
+    try:
+        s = b.redact("url /bot123456:ABC-def_ghi/sendMessage va bot999:XYZ_1-2/getMe")
+        assert "ABC-def" not in s and "XYZ_1" not in s and "<TOKEN>" in s
+    finally:
+        b.config.BOT_TOKEN = old

@@ -5,6 +5,7 @@ from flask import Flask, jsonify, request
 
 import config
 import db
+import bot as bot_module
 from bot import Bot
 
 app = Flask(__name__)
@@ -75,7 +76,7 @@ def _pump():
     try:
         bot.pump()
     except Exception as e:
-        print("pump xatosi:", repr(e))
+        print("pump xatosi:", bot_module.redact(repr(e)))
 
 
 @app.post("/api/check")
@@ -86,7 +87,6 @@ def check():
         return jsonify(allowed=False, reason="invalid_token"), 401
     if user["banned"]:
         return jsonify(allowed=False, reason="banned"), 403
-    _pump()
     sub = _sub(user)
     if not sub["active"]:
         return jsonify(allowed=False, reason="expired", username=user["username"], **sub)
@@ -107,12 +107,13 @@ def telegram_webhook(secret):
     if not hmac.compare_digest(hdr, config.WEBHOOK_SECRET):
         return "", 403
     update = request.get_json(silent=True) or {}
+    reply = None
     try:
-        bot.handle(update)
+        reply = bot.handle_webhook(update)
     except Exception as e:  # Telegram qayta-qayta yubormasligi uchun har doim 200
-        print("bot xatosi:", repr(e))
+        print("bot xatosi:", bot_module.redact(repr(e)))
     _pump()
-    return "ok"
+    return jsonify(reply) if reply else "ok"
 
 
 application = app  # PythonAnywhere WSGI uchun
