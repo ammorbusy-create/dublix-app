@@ -19,29 +19,38 @@ jobs:
       PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'engineerammor/dublix-releases' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Versiya
-        run: echo "TAG=v$(node -p "require('./app/src-tauri/tauri.conf.json').version")" >> "$GITHUB_ENV"
-      - name: Private Release'dan yuklab olish
+      - name: Ko'chirish
         env:
-          GH_TOKEN: ${{ github.token }}
+          SRC_TOKEN: ${{ github.token }}
+          PUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
+          set -o pipefail
+          exec > >(tee publish.log) 2>&1
+          TAG="v$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "== $TAG: $GITHUB_REPOSITORY -> $PUBLIC_REPO"
+          [ -n "$PUB_TOKEN" ] || { echo "XATO: RELEASE_TOKEN secret bo'sh yoki qo'shilmagan"; exit 1; }
+          echo "== token tekshiruvi (public repo)"
+          code=$(curl -s -o /tmp/r.json -w "%{http_code}" -H "Authorization: Bearer $PUB_TOKEN" "https://api.github.com/repos/$PUBLIC_REPO")
+          echo "HTTP $code"; python3 -c "import json;d=json.load(open('/tmp/r.json'));print('permissions:',d.get('permissions'),'| message:',d.get('message'))"
+          [ "$code" = 200 ] || { echo "XATO: token bu repoga kira olmaydi (Repository access'da dublix-releases tanlanganini tekshiring)"; exit 1; }
+          echo "== private release fayllari"
           mkdir -p files
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files -p "*.dmg" -p "*.exe"
+          GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files -p "*.dmg" -p "*.exe"
           ls -lh files
-      - name: Public repoga joylash
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::RELEASE_TOKEN secret qo'shilmagan"; exit 1; fi
-          gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1 \
-            || gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file .github/release-notes.md
-          gh release edit "$TAG" -R "$PUBLIC_REPO" --notes-file .github/release-notes.md --latest
+          echo "== public release"
+          export GH_TOKEN="$PUB_TOKEN"
+          if ! gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$PUBLIC_REPO" --title "Dublix $TAG" --notes-file .github/release-notes.md --latest
+          else
+            gh release edit "$TAG" -R "$PUBLIC_REPO" --notes-file .github/release-notes.md --latest
+          fi
           gh release upload "$TAG" files/* -R "$PUBLIC_REPO" --clobber
-          echo "https://github.com/$PUBLIC_REPO/releases/tag/$TAG"
-      - name: Xato bo'lsa — Issue
+          echo "== TAYYOR: https://github.com/$PUBLIC_REPO/releases/tag/$TAG"
+      - name: Xato bo'lsa — log bilan Issue
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create -R "$GITHUB_REPOSITORY" --title "Publish xato ($TAG)" \
-            --body "Publish workflow xato berdi. RELEASE_TOKEN to'g'ri qo'shilganini va dublix-releases uchun Contents: Read and write huquqi borligini tekshiring. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          { echo "Publish xato (${TAG:-?})"; echo '```'; tail -n 60 publish.log 2>/dev/null | sed -E 's/github_pat_[A-Za-z0-9_]+/***/g'; echo '```'; } > issue.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Publish xato (${TAG:-?})" --body-file issue.md
