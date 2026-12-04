@@ -28,6 +28,21 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
 
+## v0.2.3: ko'p provayder (eng so'nggi)
+- `engines.rs`: bosqich bo'yicha xizmat. Loyiha maydonlari `stt` (local|elevenlabs|fal|replicate), `translator`
+  ("<xizmat>:<oila>" yoki "manual"), `tts` (google:gemini|elevenlabs:v4|fal:eleven|replicate:eleven|replicate:gemini).
+  Model nomlari ish vaqtida ro'yxatdan topiladi (eng yangi versiya). Fikrlash darajasi hamma joyda "medium".
+  Narx: 36k kirish + 45k/120k chiqish token/soat (fal narxlari OpenRouter ro'yxatidan).
+- `net.rs`: umumiy HTTP, xato kodlari KEY_INVALID:/NO_CREDIT:/NO_KEY:/RATE_LIMIT. Kalitlar: `replicate:<akk>`, `key:<xizmat>:<akk>`.
+- `whisper.rs`: whisper.cpp v1.9.6 `whisper-cli` sidecar (CI'da manbadan yig'iladi, `.cache/whisper-bin` keshlanadi),
+  model ggml-large-v3-q5_0 (~1.08 GB, HF'dan birinchi ishlatilganda), asl videoda Silero VAD. Re-SRT ham shu tanlangan STT.
+- `align.rs`: `phonetic()` (kirill/turk/lotin -> bitta ko'rinish) + `snap_to_silence()` (kesish chetini ±200 ms sukutga).
+- Ovoz tanlash: auto va pro rejimda SRT'dan keyin kutadi ("voices"), asl ovoz namunasi barcha rejimlarda. PRO uchun STT bulutda
+  bo'lishi shart (diarizatsiya). Qo'lda tarjima varianti auto/pro'da: tarjima kutiladi, keyin avtomatik davom.
+- Subtitr: har part `subs.json` -> yakuniy `<nom>_dublix.srt`; `subtitled_video` ffmpeg subtitles (DejaVuSans-Bold, `fonts/`),
+  bo'lmasa mov_text yo'lak.
+- Sinov: `examples/e2e.rs` (MODE/STT/TRANSLATOR/TTS env), soxta serverlar DUBLIX_<XIZMAT>_BASE orqali (faqat debug/e2e profil).
+
 ## So'nggi o'zgarishlar (v0.2.2 va server)
 - **TTS kesish (align.rs):** so'zlar TARTIB bo'yicha moslanadi (Levenshtein o'xshashlik >= 0.6); kesish chegarasi ikki gap
   orasidagi ENG UZUN pauzada; scribe tashlab ketgan chetdagi so'zlar uchun joy qoldiriladi; zaxira 80/100 ms.

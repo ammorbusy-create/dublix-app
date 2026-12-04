@@ -1,3 +1,13 @@
+## 🆕 Yangi (v0.2.3)
+- **Har bir bosqich uchun xizmat tanlash:** SRT, tarjima va ovoz — Google AI Studio, ElevenLabs, fal.ai, DeepSeek yoki Replicate.
+- **Bepul lokal SRT:** Whisper large-v3 kompyuterda ishlaydi (model ~1 GB, bir marta yuklanadi).
+- **Tarjima modellari ro'yxati** — har birida *1 soat video ≈ $X* narxi. Yoki **qo'lda tarjima** (qisqa prompt, istalgan AI).
+- **Ovoz tanlash** barcha rejimlarda: avval asl ovozni eshitasiz, keyin mos ovozni tanlab tinglaysiz.
+- **Qo'lda rejim butunlay bepul** — hech qanday kalit kerak emas.
+- **Subtitr:** tayyor videoning SRT faylini yuklab olish yoki subtitrli video yasash.
+
+---
+
 ## ⬇️ Qaysi faylni yuklab olaman? / Какой файл скачать? / Which file?
 
 | Kompyuter / Компьютер / Computer | Fayl / Файл / File |
@@ -33,7 +43,7 @@ Dublix pullik "kod imzolash" sertifikati bilan imzolanmagan, shuning uchun Windo
 ### Boshlash
 1. Telegram bot **@dublix_uz_bot** — akkaunt va obuna
 2. Ilovaga username va parol bilan kiring (akkaunt shu kompyuterga bog'lanadi)
-3. **Sozlamalar → Replicate API kaliti** ([kalit olish](https://replicate.com/account/api-tokens))
+3. **Sozlamalar → Xizmatlar**: kerakli xizmat kalitini kiriting (masalan, [Google AI Studio](https://aistudio.google.com/apikey) — bepul). Qo'lda rejim uchun kalit shart emas.
 4. **Yangi loyiha** → rejim → video → til → **Dublyajni boshlash**
 
 📢 Yangiliklar: https://t.me/+ZQJXvVtell8xNTQ6
@@ -48,7 +58,7 @@ Dublix не подписан платным сертификатом, поэто
 
 **Mac:** перетащите Dublix в **Программы** и откройте. При «Apple не удалось проверить…» → **Готово** → ** → Системные настройки → Конфиденциальность и безопасность** → **Всё равно открыть**. Либо в Терминале: `xattr -dr com.apple.quarantine /Applications/Dublix.app` (это же помогает при «повреждено»).
 
-**Начало:** бот **@dublix_uz_bot** → вход в приложение → Настройки → ключ Replicate → Новый проект.
+**Начало:** бот **@dublix_uz_bot** → вход в приложение → Настройки → Сервисы (ключ нужного сервиса, напр. Google AI Studio — бесплатно; для ручного режима не нужен) → Новый проект.
 
 ---
 
@@ -60,4 +70,4 @@ Dublix is not signed with a paid code-signing certificate, so Windows and macOS 
 
 **Mac:** drag Dublix to **Applications** and open it. On "Apple could not verify…" click **Done**, then ** → System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -dr com.apple.quarantine /Applications/Dublix.app` (also fixes "is damaged").
 
-**Get started:** **@dublix_uz_bot** → sign in → Settings → Replicate key → New project.
+**Get started:** **@dublix_uz_bot** → sign in → Settings → Services (key of the service you want, e.g. Google AI Studio — free; manual mode needs none) → New project.

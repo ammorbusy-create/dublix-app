@@ -320,13 +320,13 @@ function newPage() {
     const save = (k) => (v) => { d[k] = v; localStorage.setItem(k, v); drawModels(c); };
     const row = (label, hint, sel) => h("div", { class: "field" }, h("label", {}, label), sel, hint && h("div", { class: "hint", style: "margin-top:6px" }, hint));
     const anyKey = Object.values(S.keys).some(Boolean);
-    models.replaceChildren(
+    models.replaceChildren(...[
       row(t("stage_stt"), d.stt === "local" ? (S.whisper.ready ? t("stt_local_ready") : t("stt_local_dl")) : pro ? t("stt_pro_hint") : null, engineSelect(stt, d.stt, save("stt"))),
       !manual && row(t("stage_tr"), d.translator === "manual" ? t("tr_manual_hint") : t("tr_price_hint"), engineSelect(trs, d.translator, save("translator"))),
       !manual && row(t("stage_tts"), null, engineSelect(tts, d.tts, save("tts"))),
       manual && h("p", { class: "desc", style: "margin:0" }, t("how_manual_d")),
       !manual && !anyKey && h("div", { class: "notice", style: "margin-top:10px" }, h("div", { class: "grow" }, h("b", {}, t("need_key_t")), h("span", { class: "muted small" }, t("need_key_sub"))),
-        h("button", { class: "btn primary sm", onclick: () => go("settings") }, t("open_settings"))));
+        h("button", { class: "btn primary sm", onclick: () => go("settings") }, t("open_settings")))].filter(Boolean));
   };
   loadCatalog().then(drawModels).catch((x) => models.replaceChildren(h("div", { class: "err" }, errText(x))));
 
@@ -454,7 +454,7 @@ function waitingCard(p, redraw) {
         S.onDropAudio = submitAudio;
         body.replaceChildren(
           h("h3", { style: "margin-top:14px" }, t("w_audio_t")), h("p", { class: "desc" }, t("w_audio_d")),
-          info.sample && h("div", { class: "row small muted", style: "margin-bottom:10px" }, t("original_voice_hint"), playButton("sample:manual", async () => info.sample)),
+          info.sample ? h("div", { class: "row small muted", style: "margin-bottom:10px" }, t("original_voice_hint"), playButton("sample:manual", async () => info.sample)) : "",
           copyBlock(info.tts_text || "", 8),
           linkBtns([["Google AI Studio (Gemini 3.8 Flash TTS)", "https://aistudio.google.com/generate-speech"], ["ElevenLabs v4", "https://elevenlabs.io/app/speech-synthesis/text-to-speech"]]),
           h("p", { class: "hint", style: "margin:10px 0 0" }, t("audio_hint")),
