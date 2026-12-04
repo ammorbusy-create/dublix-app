@@ -1,12 +1,8 @@
-## 🆕 Yangi (v0.2.5)
-- Server bilan aloqa uzilib-uzilib ishlaganda ilova qayta urinadi; dublyaj "Serverga ulanib bo‘lmadi" deb to‘xtamaydi.
-- VPN yoki tizim proksi ishlatilgan kompyuterlarda "Internet yo‘q" xatosi tuzatildi.
-- **Har bir bosqich uchun xizmat tanlash:** SRT, tarjima va ovoz — Google AI Studio, ElevenLabs, fal.ai, DeepSeek yoki Replicate.
-- **Bepul lokal SRT:** Whisper large-v3 kompyuterda ishlaydi (model ~1 GB, bir marta yuklanadi).
-- **Tarjima modellari ro'yxati** — har birida *1 soat video ≈ $X* narxi. Yoki **qo'lda tarjima** (qisqa prompt, istalgan AI).
-- **Ovoz tanlash** barcha rejimlarda: avval asl ovozni eshitasiz, keyin mos ovozni tanlab tinglaysiz.
-- **Qo'lda rejim butunlay bepul** — hech qanday kalit kerak emas.
-- **Subtitr:** tayyor videoning tarjima subtitri (SRT fayl) alohida yuklab olinadi.
+## 🆕 Yangi (v0.2.6)
+- **ElevenLabs dialog TTS (PRO):** barcha gapiruvchilar bitta so'rovda, SRT tartibida, har biri o'z ovozida — tabiiyroq ohang. Bo'laklar ≤1900 belgi va ≤10 ovoz.
+- **ElevenLabs / fal / Replicate TTS:** til kodi endi yuborilmaydi (model tilni matndan aniqlaydi) — "language not supported" xatosi tuzatildi. eleven_v4 bo'lmasa eleven_v3.
+- **Scribe (ElevenLabs va fal):** til kodi rad etilsa, tilsiz qayta urinadi.
+- Replicate ovozi to'g'ri nomlandi: *ElevenLabs v3 · Replicate*.
 
 ---
 

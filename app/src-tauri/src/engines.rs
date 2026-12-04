@@ -83,9 +83,9 @@ pub struct TtsEngine {
 }
 pub static TTS_ENGINES: &[TtsEngine] = &[
     TtsEngine { id: "google:gemini", label: "Gemini TTS · Google AI Studio", provider: "google" },
-    TtsEngine { id: "elevenlabs:v4", label: "ElevenLabs v4 · ElevenLabs", provider: "elevenlabs" },
+    TtsEngine { id: "elevenlabs:v4", label: "ElevenLabs v4 · ElevenLabs (dialog)", provider: "elevenlabs" },
     TtsEngine { id: "fal:eleven", label: "ElevenLabs v4 · fal.ai", provider: "fal" },
-    TtsEngine { id: "replicate:eleven", label: "ElevenLabs v4 · Replicate", provider: "replicate" },
+    TtsEngine { id: "replicate:eleven", label: "ElevenLabs v3 · Replicate", provider: "replicate" },
     TtsEngine { id: "replicate:gemini", label: "Gemini TTS · Replicate", provider: "replicate" },
 ];
 
@@ -101,6 +101,12 @@ pub static STT_ENGINES: &[SttEngine] = &[
     SttEngine { id: "fal", label: "Scribe · fal.ai", provider: Some("fal"), diarize: true },
     SttEngine { id: "replicate", label: "Scribe v2 · Replicate", provider: Some("replicate"), diarize: true },
 ];
+
+/// Xizmat til kodini rad etdimi ("uz" qo'llanmasa) — shunda tilsiz qayta yuboramiz.
+fn lang_rejected(e: &anyhow::Error) -> bool {
+    let s = e.to_string().to_lowercase();
+    matches!(net::http_code(e), Some(400) | Some(422)) && (s.contains("language") || s.contains("not supported") || s.contains("unsupported"))
+}
 
 pub fn provider_of(engine: &str) -> Option<&str> {
     if engine == "local" || engine == "manual" || engine.is_empty() {
@@ -643,7 +649,13 @@ impl Engines {
                 let mut last = None;
                 let mut out = None;
                 for ep in ["fal-ai/elevenlabs/speech-to-text/scribe-v3", "fal-ai/elevenlabs/speech-to-text/scribe-v2", "fal-ai/elevenlabs/speech-to-text"] {
-                    match self.fal_run(ep, input.clone()).await {
+                    let mut r = self.fal_run(ep, input.clone()).await;
+                    if matches!(&r, Err(e) if input.get("language_code").is_some() && lang_rejected(e)) {
+                        self.note("fal Scribe: til kodi qabul qilinmadi, tilsiz qayta yuborilmoqda");
+                        input.as_object_mut().unwrap().remove("language_code");
+                        r = self.fal_run(ep, input.clone()).await;
+                    }
+                    match r {
                         Ok(v) => {
                             out = Some(v);
                             break;
@@ -667,24 +679,35 @@ impl Engines {
         let url = format!("{}/v1/speech-to-text", Self::eleven_base());
         let mut last = None;
         for model in ["scribe_v3", "scribe_v2"] {
-            let r = net::send_json(&self.log, "elevenlabs", || {
-                let part = reqwest::multipart::Part::bytes(bytes.clone()).file_name(name.clone()).mime_str(mime).expect("mime");
-                let mut form = reqwest::multipart::Form::new()
-                    .text("model_id", model)
-                    .text("timestamps_granularity", "word")
-                    .text("diarize", if diarize { "true" } else { "false" })
-                    .text("tag_audio_events", "false")
-                    .part("file", part);
-                if let Some(l) = lang {
-                    form = form.text("language_code", l.to_string());
+            let mut use_lang = lang;
+            loop {
+                let r = net::send_json(&self.log, "elevenlabs", || {
+                    let part = reqwest::multipart::Part::bytes(bytes.clone()).file_name(name.clone()).mime_str(mime).expect("mime");
+                    let mut form = reqwest::multipart::Form::new()
+                        .text("model_id", model)
+                        .text("timestamps_granularity", "word")
+                        .text("diarize", if diarize { "true" } else { "false" })
+                        .text("tag_audio_events", "false")
+                        .part("file", part);
+                    if let Some(l) = use_lang {
+                        form = form.text("language_code", l.to_string());
+                    }
+                    self.http.post(&url).header("xi-api-key", &key).multipart(form)
+                })
+                .await;
+                match r {
+                    Ok(v) => return words_result(&v, |m| self.note(m)),
+                    // til qabul qilinmasa — tilsiz (Scribe o'zi aniqlaydi)
+                    Err(e) if use_lang.is_some() && lang_rejected(&e) => {
+                        self.note(&format!("Scribe {model}: til kodi qabul qilinmadi, tilsiz qayta yuborilmoqda"));
+                        use_lang = None;
+                    }
+                    Err(e) if matches!(net::http_code(&e), Some(400) | Some(404) | Some(422)) && e.to_string().to_lowercase().contains("model") => {
+                        last = Some(e);
+                        break;
+                    }
+                    Err(e) => return Err(e),
                 }
-                self.http.post(&url).header("xi-api-key", &key).multipart(form)
-            })
-            .await;
-            match r {
-                Ok(v) => return words_result(&v, |m| self.note(m)),
-                Err(e) if matches!(net::http_code(&e), Some(400) | Some(422)) && e.to_string().to_lowercase().contains("model") => last = Some(e),
-                Err(e) => return Err(e),
             }
         }
         Err(last.unwrap())
@@ -769,14 +792,22 @@ impl Engines {
             "google:gemini" => self.google_tts(text, voice, lang, dest).await,
             "elevenlabs:v4" => self.eleven_tts(text, voice, lang, dest).await,
             "fal:eleven" => {
-                let mut input = json!({"text": text, "voice": voice, "language_code": iso1(lang)});
-                let out = match self.fal_run("elevenlabs/tts/eleven-v4", input.clone()).await {
-                    Err(e) if matches!(net::http_code(&e), Some(400) | Some(422)) && e.to_string().contains("language") => {
-                        input.as_object_mut().unwrap().remove("language_code");
-                        self.fal_run("elevenlabs/tts/eleven-v4", input).await?
+                // til kodi yuborilmaydi: ElevenLabs tilni matndan aniqlaydi ("uz" rad etilishi mumkin)
+                let _ = lang;
+                let input = json!({"text": text, "voice": voice});
+                let mut last = None;
+                let mut out = None;
+                for ep in ["fal-ai/elevenlabs/tts/eleven-v4", "fal-ai/elevenlabs/tts/eleven-v3"] {
+                    match self.fal_run(ep, input.clone()).await {
+                        Ok(v) => {
+                            out = Some(v);
+                            break;
+                        }
+                        Err(e) if matches!(net::http_code(&e), Some(404) | Some(405)) => last = Some(e),
+                        Err(e) => return Err(e),
                     }
-                    r => r?,
-                };
+                }
+                let out = out.ok_or_else(|| last.unwrap_or_else(|| anyhow!("fal: TTS modeli topilmadi")))?;
                 let url = replicate::first_url(&out).ok_or_else(|| anyhow!("fal TTS: audio URL yo'q: {}", out.to_string().chars().take(200).collect::<String>()))?;
                 self.note(&format!("TTS fal ({voice}): {} belgi → audio", text.chars().count()));
                 self.download(&url, dest).await
@@ -821,36 +852,39 @@ impl Engines {
         Ok(())
     }
 
-    async fn eleven_tts(&self, text: &str, voice: &str, lang: &str, dest: &Path) -> Result<()> {
-        let key = self.key("elevenlabs")?.to_string();
+    async fn eleven_tts(&self, text: &str, voice: &str, _lang: &str, dest: &Path) -> Result<()> {
         let url = format!("{}/v1/text-to-speech/{voice}?output_format=mp3_44100_128", Self::eleven_base());
-        let mut with_lang = true;
-        let mut models: Vec<&str> = vec!["eleven_v4", "eleven_v3", "eleven_multilingual_v2"];
-        loop {
-            let model = models[0];
-            let mut body = json!({"text": text, "model_id": model});
-            if with_lang {
-                body["language_code"] = json!(iso1(lang));
-            }
-            match net::send(&self.log, "elevenlabs", || self.http.post(&url).header("xi-api-key", &key).json(&body)).await {
-                Ok((b, _)) => {
-                    self.note(&format!("TTS elevenlabs {model}: {} belgi → audio", text.chars().count()));
-                    std::fs::write(dest, b)?;
+        self.eleven_post(&url, |model| json!({"text": text, "model_id": model}), dest, &format!("TTS elevenlabs ({voice}): {} belgi", text.chars().count())).await
+    }
+
+    /// Dialog TTS: har bir gap o'z ovozida, tartib saqlanadi, bitta audio (ElevenLabs text-to-dialogue).
+    pub async fn tts_dialogue(&self, lines: &[(String, String)], dest: &Path) -> Result<()> {
+        self.check()?;
+        let url = format!("{}/v1/text-to-dialogue?output_format=mp3_44100_128", Self::eleven_base());
+        let inputs: Vec<Value> = lines.iter().map(|(t, v)| json!({"text": t, "voice_id": v})).collect();
+        let chars: usize = lines.iter().map(|(t, _)| t.chars().count()).sum();
+        self.eleven_post(&url, |model| json!({"model_id": model, "inputs": inputs}), dest, &format!("Dialog elevenlabs: {} gap, {chars} belgi", lines.len())).await
+    }
+
+    /// ElevenLabs'ga audio so'rov: til kodi YUBORILMAYDI (model o'zi aniqlaydi); eleven_v4 bo'lmasa eleven_v3.
+    async fn eleven_post(&self, url: &str, body: impl Fn(&str) -> Value, dest: &Path, what: &str) -> Result<()> {
+        let key = self.key("elevenlabs")?.to_string();
+        let models = ["eleven_v4", "eleven_v3"];
+        for (i, model) in models.iter().enumerate() {
+            let b = body(model);
+            match net::send(&self.log, "elevenlabs", || self.http.post(url).header("xi-api-key", &key).header("Accept", "audio/mpeg").json(&b)).await {
+                Ok((bytes, _)) => {
+                    self.note(&format!("{what} → audio ({model})"));
+                    std::fs::write(dest, bytes)?;
                     return Ok(());
                 }
-                Err(e) if matches!(net::http_code(&e), Some(400) | Some(422)) => {
-                    let s = e.to_string().to_lowercase();
-                    if with_lang && s.contains("language") {
-                        with_lang = false;
-                    } else if s.contains("model") && models.len() > 1 {
-                        models.remove(0);
-                    } else {
-                        return Err(e);
-                    }
+                Err(e) if i + 1 < models.len() && matches!(net::http_code(&e), Some(400) | Some(404) | Some(422)) && e.to_string().to_lowercase().contains("model") => {
+                    self.note(&format!("{model} mavjud emas, {} bilan qayta urinilmoqda", models[i + 1]));
                 }
                 Err(e) => return Err(e),
             }
         }
+        unreachable!()
     }
 
     // ================================================================ kalitni tekshirish
@@ -912,11 +946,6 @@ fn words_result(v: &Value, note: impl Fn(&str)) -> Result<Transcript> {
     let speakers: std::collections::BTreeSet<_> = words.iter().filter_map(|w| w.speaker.clone()).collect();
     note(&format!("SRT: {} so'z, til: {}, gapiruvchilar: {}", words.len(), language.as_deref().unwrap_or("?"), speakers.len().max(1)));
     Ok(Transcript { words, language })
-}
-
-/// ISO 639-1 (ikki harfli) kod: "kaa" kabi uch harflilar o'zicha qoladi.
-fn iso1(code: &str) -> String {
-    code.to_string()
 }
 
 /// 16-bit PCM (little endian, mono) -> WAV.

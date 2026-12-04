@@ -583,41 +583,43 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
     } else {
         p.voice.clone()
     };
-    let mut by_voice: Vec<(String, Vec<usize>)> = vec![];
-    for (k, s) in segs.iter().enumerate() {
-        let v = if p.mode == "pro" {
-            s.speaker.as_ref().and_then(|sp| p.voices.get(sp)).cloned().unwrap_or_else(|| default_voice.clone())
-        } else {
-            default_voice.clone()
-        };
-        match by_voice.iter_mut().find(|(x, _)| *x == v) {
-            Some((_, list)) => list.push(k),
-            None => by_voice.push((v, vec![k])),
-        }
-    }
-    // har bir ovoz ichida ~2500 belgilik bo'laklar
-    let mut jobs: Vec<(String, Vec<usize>)> = vec![];
-    for (voice, idxs) in by_voice {
-        let mut cur: Vec<usize> = vec![];
-        let mut chars = 0;
-        for k in idxs {
-            if chars > 0 && chars + segs[k].text.len() > TTS_CHUNK_CHARS {
-                jobs.push((voice.clone(), std::mem::take(&mut cur)));
-                chars = 0;
+    let seg_voice: Vec<String> = segs
+        .iter()
+        .map(|s| {
+            if p.mode == "pro" {
+                s.speaker.as_ref().and_then(|sp| p.voices.get(sp)).cloned().unwrap_or_else(|| default_voice.clone())
+            } else {
+                default_voice.clone()
             }
-            chars += segs[k].text.len() + 1;
-            cur.push(k);
-        }
-        if !cur.is_empty() {
-            jobs.push((voice.clone(), cur));
-        }
-    }
+        })
+        .collect();
 
-    let nj = jobs.len();
-    for (ji, (voice, idxs)) in jobs.into_iter().enumerate() {
-        let text: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
+    // PRO + ElevenLabs: text-to-dialogue (SRT tartibida, har gap o'z ovozida); bo'lmasa ovoz bo'yicha guruhlar
+    let mut dialog = p.mode == "pro" && p.tts == "elevenlabs:v4";
+    let mut jobs = if dialog { dialog_jobs_with(segs, &seg_voice) } else { voice_jobs(segs, &seg_voice) };
+
+    let mut ji = 0;
+    while ji < jobs.len() {
+        let idxs = jobs[ji].clone();
+        let nj = jobs.len();
         let raw = work.join(format!("tts_{ji}.audio"));
-        ctx.eng.tts(&p.tts, &text.join("\n"), &voice, &p.target_lang, &raw).await?;
+        if dialog {
+            let lines: Vec<(String, String)> = idxs.iter().map(|&k| (segs[k].text.clone(), seg_voice[k].clone())).collect();
+            match ctx.eng.tts_dialogue(&lines, &raw).await {
+                Ok(()) => {}
+                // dialog endpoint/modeli mavjud emas: eski usul (ovoz bo'yicha guruhlar)
+                Err(e) if ji == 0 && matches!(crate::net::http_code(&e), Some(403) | Some(404) | Some(405)) => {
+                    ctx.eng.note(&format!("Dialog TTS ishlamadi ({e}); ovozlar alohida yaratiladi"));
+                    dialog = false;
+                    jobs = voice_jobs(segs, &seg_voice);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+        } else {
+            let text: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
+            ctx.eng.tts(&p.tts, &text.join("\n"), &seg_voice[idxs[0]], &p.target_lang, &raw).await?;
+        }
         ctx.check()?;
         (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((ji as f32 + 0.5) / nj as f32)}));
         let (pcm, cuts) = cut_audio(ctx, p, segs, &idxs, &raw, work, &format!("tts_{ji}")).await?;
@@ -627,7 +629,7 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
                 None => {
                     // kesib bo'lmadi: shu segmentni alohida TTS qilamiz
                     let one = work.join(format!("tts_{ji}_{pos}.audio"));
-                    ctx.eng.tts(&p.tts, &segs[k].text, &voice, &p.target_lang, &one).await?;
+                    ctx.eng.tts(&p.tts, &segs[k].text, &seg_voice[k], &p.target_lang, &one).await?;
                     let w1 = work.join(format!("tts_{ji}_{pos}.wav"));
                     media::to_mono_wav(&one, &w1).await?;
                     clips[k] = trim_silence(&mixdown::read_wav(&w1)?);
@@ -635,9 +637,64 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
             }
         }
         (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((ji + 1) as f32 / nj as f32)}));
+        ji += 1;
     }
     let _ = std::fs::write(&cache, serde_json::to_vec(&clips)?);
     Ok(clips)
+}
+
+/// Dialog TTS bo'laklari: SRT tartibida, faqat segment chegarasida; har bo'lak ≤1900 belgi va ≤10 xil ovoz.
+const DIALOG_CHARS: usize = 1900;
+const DIALOG_VOICES: usize = 10;
+fn dialog_jobs_with(segs: &[srt::Seg], voice: &[String]) -> Vec<Vec<usize>> {
+    let mut jobs = vec![];
+    let mut cur: Vec<usize> = vec![];
+    let mut chars = 0;
+    for (k, s) in segs.iter().enumerate() {
+        let n = s.text.chars().count();
+        let mut voices: Vec<&String> = cur.iter().map(|&q| &voice[q]).collect();
+        voices.push(&voice[k]);
+        voices.sort();
+        voices.dedup();
+        if !cur.is_empty() && (chars + n > DIALOG_CHARS || voices.len() > DIALOG_VOICES) {
+            jobs.push(std::mem::take(&mut cur));
+            chars = 0;
+        }
+        chars += n;
+        cur.push(k);
+    }
+    if !cur.is_empty() {
+        jobs.push(cur);
+    }
+    jobs
+}
+
+/// Ovoz bo'yicha guruhlar, har ovoz ichida ~2500 belgilik bo'laklar (har bo'lak bitta ovozda).
+fn voice_jobs(segs: &[srt::Seg], voice: &[String]) -> Vec<Vec<usize>> {
+    let mut by_voice: Vec<(String, Vec<usize>)> = vec![];
+    for k in 0..segs.len() {
+        match by_voice.iter_mut().find(|(x, _)| *x == voice[k]) {
+            Some((_, list)) => list.push(k),
+            None => by_voice.push((voice[k].clone(), vec![k])),
+        }
+    }
+    let mut jobs = vec![];
+    for (_, idxs) in by_voice {
+        let mut cur: Vec<usize> = vec![];
+        let mut chars = 0;
+        for k in idxs {
+            if chars > 0 && chars + segs[k].text.len() > TTS_CHUNK_CHARS {
+                jobs.push(std::mem::take(&mut cur));
+                chars = 0;
+            }
+            chars += segs[k].text.len() + 1;
+            cur.push(k);
+        }
+        if !cur.is_empty() {
+            jobs.push(cur);
+        }
+    }
+    jobs
 }
 
 /// Audio -> mono WAV -> qayta SRT (Whisper yoki Scribe, so'z vaqtlari) -> har bir segment uchun namuna oralig'i.
@@ -812,5 +869,30 @@ mod audio_tests {
         assert!(x[999].abs() < 0.01 && x[1000].abs() < 0.01);
         let max_step = x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
         assert!(max_step < 0.01, "eng katta sakrash {max_step}");
+    }
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+
+    fn seg(text: &str) -> srt::Seg {
+        srt::Seg { start_ms: 0, end_ms: 1000, text: text.into(), speaker: None }
+    }
+
+    #[test]
+    fn dialog_chunks_keep_order_and_limits() {
+        let segs: Vec<srt::Seg> = (0..40).map(|_| seg(&"a".repeat(100))).collect();
+        let voices: Vec<String> = (0..40).map(|k| format!("v{}", k % 12)).collect();
+        let jobs = dialog_jobs_with(&segs, &voices);
+        let flat: Vec<usize> = jobs.iter().flatten().copied().collect();
+        assert_eq!(flat, (0..40).collect::<Vec<_>>());
+        for j in &jobs {
+            let chars: usize = j.iter().map(|&k| segs[k].text.chars().count()).sum();
+            let mut v: Vec<&String> = j.iter().map(|&k| &voices[k]).collect();
+            v.sort();
+            v.dedup();
+            assert!(chars <= DIALOG_CHARS && v.len() <= DIALOG_VOICES);
+        }
     }
 }

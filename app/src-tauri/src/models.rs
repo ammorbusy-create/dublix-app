@@ -301,7 +301,8 @@ pub async fn tts(c: &Client, model: &str, text: &str, voice: &str, lang_code: &s
         input.insert(k, json!(voice));
     }
     if let Some(l) = langs::get(lang_code) {
-        if let Some(k) = schema.pick(&["language_code", "language"]) {
+        // ElevenLabs tilni matndan o'zi aniqlaydi; "uz" berilsa "not supported" deb rad etishi mumkin
+        if let Some(k) = schema.pick(&["language_code", "language"]).filter(|_| !model.starts_with("elevenlabs/")) {
             let opts = schema.enum_values(&k);
             let v = if opts.is_empty() { Some(l.bcp47.to_string()) } else { langs::match_enum(l, &opts) };
             if let Some(v) = v {
