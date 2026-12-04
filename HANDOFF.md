@@ -41,7 +41,24 @@ assets/              ikonka (SVG), telegram/ (bot avatarlari)
 - CI: build branch push -> uchala platforma -> private Release + `RELEASE_TOKEN` bilan public `dublix-releases` (ishlaydi).
   Public nusxalash qadamidagi `ls` xatosi tuzatilgan. Faqat qayta joylash: `git push origin main:publish`.
 
-## HOZIRGI VAZIFA (to'xtagan joy): tarjima narxini kamaytirish
+## CLOUDFLARE'GA KO'CHISH (foydalanuvchi tasdiqlagan, keyingi chatda bajariladi)
+Sabab: PythonAnywhere bepul proksisi tez-tez 503 beradi, 3 oylik uzaytirish kerak. Foydalanuvchi Cloudflare akkaunti ochgan;
+API tokeni (Workers Edit + D1 Edit) "Dublix" muhitida Network secret sifatida (host api.cloudflare.com, Authorization: Bearer ...).
+Reja:
+1. `server/` dagi Flask bot + API ni Cloudflare Worker (JS/TS, `wrangler`) + D1 (SQLite) ga ko'chirish — xatti-harakat AYNAN bir xil:
+   bot (uz/ru, akkaunt, tariflar oddiy/PRO, chek -> admin tasdiqlash, admin panel: karta/aloqa/kanal/narxlar/kompyuter soni,
+   👮 adminlar, 📣 xabar tarqatish), API: /api/login, /api/check (X-Device-Id, tier), /api/logout, /api/ping, /tg/<secret> webhook.
+   Webhook javobi ichida qaytarish usuli shart emas (Workers'da proksi yo'q), lekin zarari yo'q.
+2. Xabar tarqatish: Cron Trigger (har daqiqa) bilan.
+3. Parol: Workers bepul tarifida CPU 10 ms — PBKDF2 iteratsiyasini moslash (masalan 50–100k, WebCrypto); eski 600k werkzeug
+   xeshlari tekshirilmaydi -> botga "Parolni yangilash" tugmasi. Akkauntlar kam (sinov) — foydalanuvchidan so'rash: noldan yoki ko'chirish.
+4. Server sirlari (BOT_TOKEN, ADMIN_IDS, WEBHOOK_SECRET, karta) — `wrangler secret put` bilan; BOT_TOKEN ni foydalanuvchi o'zi kiritadi
+   (chatga yozdirmaslik). setWebhook -> yangi Worker URL.
+5. Ilovada `DUBLIX_API_BASE` (release.yml env va config.rs) ni yangi Worker manziliga o'zgartirib yangi versiya chiqarish.
+6. PythonAnywhere faqat yangi versiya chiqqandan KEYIN o'chiriladi.
+Testlar: server/tests dagi stsenariylarni Worker uchun ham yozish (miniflare/vitest yoki oddiy fetch testlari).
+
+## Oldingi taklif: tarjima narxini kamaytirish
 Foydalanuvchining haqiqiy Replicate cheki (google/gemini-3.1-pro, ~20 daqiqalik video): input 11 884 token ($2/M) = $0.02,
 output 63 774 token ($12/M) = $0.77 -> jami $0.79. Output'ning ~50k tokeni "thinking". 1 soat ~ $2.40.
 Taklif qilingan (foydalanuvchi hali "qil" demagan — avval tasdiqlatish):
