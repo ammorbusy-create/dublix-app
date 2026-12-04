@@ -22,7 +22,7 @@ pub fn run(out: &Path) -> i32 {
     let mut log = String::new();
     let mut ok = true;
     let rt = tokio::runtime::Runtime::new().expect("tokio");
-    for (name, arg) in [("ffmpeg", "-version"), ("yt-dlp", "--version")] {
+    for (name, arg) in [("ffmpeg", "-version"), ("yt-dlp", "--version"), ("whisper-cli", "--version")] {
         let r = rt.block_on(async {
             let mut c = tokio::process::Command::new(media::bin(name));
             c.arg(arg);
@@ -32,7 +32,8 @@ pub fn run(out: &Path) -> i32 {
         });
         match r {
             Ok(o) if o.status.success() => {
-                let first = String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string();
+                let all = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+                let first = all.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string();
                 log.push_str(&format!("OK   {name}: {first}\n"));
             }
             Ok(o) => {
@@ -46,6 +47,17 @@ pub fn run(out: &Path) -> i32 {
         }
     }
     let res = resources_dir();
+    // Whisper VAD modeli va subtitr shrifti
+    let fonts = res.parent().map(|p| p.join("fonts")).unwrap_or_default();
+    for (what, f) in [("silero VAD", res.join(crate::whisper::VAD_FILE)), ("subtitr shrifti", fonts.join("DejaVuSans-Bold.ttf"))] {
+        match std::fs::metadata(&f) {
+            Ok(m) if m.len() > 100_000 => log.push_str(&format!("OK   {what}: {} KB\n", m.len() / 1024)),
+            _ => {
+                ok = false;
+                log.push_str(&format!("FAIL {what}: {} yo'q\n", f.display()));
+            }
+        }
+    }
     let sep = Separator::new(&ort_lib(&res), &res.join("vocals.onnx")).and_then(|mut s| {
         let n = 44_100;
         let tone: Vec<f32> = (0..n).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();

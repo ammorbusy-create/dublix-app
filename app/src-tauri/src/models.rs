@@ -1,5 +1,5 @@
-//! Uch bosqich: SRT (scribe-v2), tarjima (Gemini), TTS (Gemini TTS).
-use crate::{align::Word, config, langs, replicate::{self, Client}, srt::Seg};
+//! Replicate orqali SRT (scribe) va TTS, umumiy tarjima (istalgan model) va SRT natijasini o'qish.
+use crate::{align::Word, config, engines::Engines, langs, replicate::{self, Client}, srt::Seg};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -219,54 +219,48 @@ fn join_words<'a>(it: impl Iterator<Item = &'a str>) -> String {
 }
 
 // ---------------------------------------------------------------- Tarjima
-pub async fn translate(c: &Client, segs: &[Seg], target: &str, source_lang: Option<&str>) -> Result<Vec<String>> {
+/// Tarjima tizim ko'rsatmasi (vaqtga sig'adigan og'zaki tarjima, javob — JSON massiv).
+pub fn translate_system(target: &str, source_lang: Option<&str>, n: usize) -> Result<String> {
     let lang = langs::get(target).ok_or_else(|| anyhow!("til yo'q: {target}"))?;
-    let schema = c.schema(config::MODEL_TRANSLATE).await?;
-    let mut out = Vec::with_capacity(segs.len());
-    // juda uzun bo'lakni 60 segmentlik guruhlarga bo'lamiz
-    for chunk in segs.chunks(60) {
-        let items: Vec<Value> = chunk
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let sec = (s.end_ms - s.start_ms) as f64 / 1000.0;
-                json!({"i": i, "sec": (sec * 10.0).round() / 10.0, "max_chars": ((sec * 15.0).round() as i64).max(4), "text": s.text})
-            })
-            .collect();
-        let src = source_lang.map(|s| format!(" from {s}")).unwrap_or_default();
-        let system = format!(
-            "You are a professional dubbing translator. Translate subtitle segments{src} into {} ({}). \
+    let src = source_lang.map(|s| format!(" from {s}")).unwrap_or_default();
+    Ok(format!(
+        "You are a professional dubbing translator. Translate subtitle segments{src} into {} ({}). \
 Each translated line will be spoken by a voice actor inside the same time slot, so it MUST fit the duration: \
 keep it about as long as the original speech, never longer than max_chars characters; shorten wording naturally if needed, \
 but keep the meaning. Natural spoken language, no notes, no brackets, no speaker labels. Numbers as words where natural. \
-Return ONLY a JSON array of strings with exactly {} items, in the same order.",
-            lang.english, lang.native, chunk.len()
-        );
-        let prompt = serde_json::to_string(&items)?;
+Return ONLY a JSON array of strings with exactly {n} items, in the same order.",
+        lang.english, lang.native
+    ))
+}
+
+pub fn translate_items(chunk: &[Seg]) -> Result<String> {
+    let items: Vec<Value> = chunk
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let sec = (s.end_ms - s.start_ms) as f64 / 1000.0;
+            json!({"i": i, "sec": (sec * 10.0).round() / 10.0, "max_chars": ((sec * 15.0).round() as i64).max(4), "text": s.text})
+        })
+        .collect();
+    Ok(serde_json::to_string(&items)?)
+}
+
+/// Tanlangan model bilan tarjima (60 segmentlik guruhlarda, javob formati noto'g'ri bo'lsa 3 martagacha).
+pub async fn translate(eng: &Engines, translator: &str, segs: &[Seg], target: &str, source_lang: Option<&str>) -> Result<Vec<String>> {
+    let mut out = Vec::with_capacity(segs.len());
+    for chunk in segs.chunks(60) {
+        let system = translate_system(target, source_lang, chunk.len())?;
+        let prompt = format!("Segments:\n{}", translate_items(chunk)?);
         let mut result = None;
         for attempt in 0..3 {
-            let mut input = Map::new();
-            let pk = schema.pick(&["prompt", "text", "input"]).unwrap_or_else(|| "prompt".into());
-            if let Some(sk) = schema.pick(&["system_instruction", "system_prompt", "system"]) {
-                input.insert(sk, json!(system));
-                input.insert(pk, json!(prompt));
-            } else {
-                input.insert(pk, json!(format!("{system}\n\nSegments:\n{prompt}")));
-            }
-            if schema.has("temperature") {
-                input.insert("temperature".into(), json!(0.3));
-            }
-            if let Some(k) = schema.pick(&["max_output_tokens", "max_tokens"]) {
-                input.insert(k, json!(16384));
-            }
-            let text = replicate::output_text(&c.run(config::MODEL_TRANSLATE, Value::Object(input)).await?);
+            let text = eng.llm(translator, &system, &prompt).await?;
             match parse_json_array(&text) {
                 Some(v) if v.len() == chunk.len() => {
-                    c.note(&format!("tarjima: {} ta qator tayyor", v.len()));
+                    eng.note(&format!("tarjima: {} ta qator tayyor", v.len()));
                     result = Some(v);
                     break;
                 }
-                got => c.note(&format!(
+                got => eng.note(&format!(
                     "tarjima: javob formati mos emas ({} qator kutildi, {} keldi), urinish {}/3. Javob boshi: {}",
                     chunk.len(), got.map(|v| v.len()).unwrap_or(0), attempt + 1,
                     text.chars().take(300).collect::<String>().replace('\n', " ")
@@ -297,23 +291,13 @@ pub fn parse_json_array(text: &str) -> Option<Vec<String>> {
 }
 
 // ---------------------------------------------------------------- TTS
-pub struct TtsInfo {
-    pub voices: Vec<String>,
-}
-
-pub async fn tts_info(c: &Client) -> Result<TtsInfo> {
-    let schema = c.schema(config::MODEL_TTS).await?;
-    let voices = schema.pick(&["voice", "voice_name", "speaker"]).map(|k| schema.enum_values(&k)).unwrap_or_default();
-    Ok(TtsInfo { voices })
-}
-
 /// Matnni ovozga aylantiradi va natija faylini `dest` ga yozadi (format: model bergan).
-pub async fn tts(c: &Client, text: &str, voice: &str, lang_code: &str, dest: &Path) -> Result<()> {
-    let schema = c.schema(config::MODEL_TTS).await?;
+pub async fn tts(c: &Client, model: &str, text: &str, voice: &str, lang_code: &str, dest: &Path) -> Result<()> {
+    let schema = c.schema(model).await?;
     let mut input = Map::new();
     let tk = schema.pick(&["text", "prompt", "input", "script"]).unwrap_or_else(|| "text".into());
     input.insert(tk.clone(), json!(text));
-    if let Some(k) = schema.pick(&["voice", "voice_name", "speaker"]) {
+    if let Some(k) = schema.pick(&["voice", "voice_name", "speaker", "voice_id"]) {
         input.insert(k, json!(voice));
     }
     if let Some(l) = langs::get(lang_code) {
@@ -329,7 +313,7 @@ pub async fn tts(c: &Client, text: &str, voice: &str, lang_code: &str, dest: &Pa
             input.insert(k, json!(format!("Read naturally in {} as a voice-over, clear and steady.", l.english)));
         }
     }
-    let out = c.run(config::MODEL_TTS, Value::Object(input)).await?;
+    let out = c.run(model, Value::Object(input)).await?;
     let url = match replicate::first_url(&out) {
         Some(u) => u,
         None => {

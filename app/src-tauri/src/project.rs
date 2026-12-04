@@ -72,6 +72,26 @@ pub struct Project {
     pub error: Option<String>,
     pub parts: Vec<Part>,
     pub output: Option<String>,
+    /// SRT: "local" (Whisper, kompyuterda) | "elevenlabs" | "fal" | "replicate"
+    #[serde(default = "old_stt")]
+    pub stt: String,
+    /// Tarjima: "<xizmat>:<model oilasi>" (masalan "google:gemini-pro") yoki "manual" (foydalanuvchi o'zi)
+    #[serde(default = "old_translator")]
+    pub translator: String,
+    /// TTS: "google:gemini" | "elevenlabs:v4" | "fal:eleven" | "replicate:eleven" | "replicate:gemini"
+    #[serde(default = "old_tts")]
+    pub tts: String,
+}
+
+// eski versiyadagi loyihalar (hammasi Replicate orqali edi)
+fn old_stt() -> String {
+    "replicate".into()
+}
+fn old_translator() -> String {
+    "replicate:gemini-pro".into()
+}
+fn old_tts() -> String {
+    "replicate:gemini".into()
 }
 
 fn yes() -> bool {

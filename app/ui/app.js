@@ -8,11 +8,12 @@ const fileSrc = (p) => T.core.convertFileSrc(p);
 const S = {
   lang: localStorage.getItem("lang") || "uz",
   theme: localStorage.getItem("theme") || "light",
-  auth: null, info: { bot_url: "#" }, hasKey: false,
+  auth: null, info: { bot_url: "#" }, keys: {},
   route: "projects", projectId: null,
-  langs: [], voices: null, voicesErr: null,
-  draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz", voice: localStorage.getItem("voice") || "",
-    keepBg: localStorage.getItem("keepBg") !== "0", mode: localStorage.getItem("mode") || "auto" },
+  langs: [], voices: {}, catalog: null, whisper: { ready: false, dl: null },
+  draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz",
+    keepBg: localStorage.getItem("keepBg") !== "0", mode: localStorage.getItem("mode") || "auto",
+    stt: localStorage.getItem("stt") || "local", translator: localStorage.getItem("translator") || "manual", tts: localStorage.getItem("tts") || "google:gemini" },
   live: {}, running: null,
 };
 const t = (k) => (DICT[S.lang] && DICT[S.lang][k]) || DICT.en[k] || k;
@@ -24,9 +25,22 @@ const errText = (e) => {
     return (DICT[S.lang]["E_" + code] || s).replace("{a}", a || "").replace("{b}", b || "");
   }
   if (s.startsWith("NETWORK")) return t("E_NETWORK");
+  const m = /^(KEY_INVALID|NO_CREDIT|NO_KEY|MODEL_NOT_FOUND):([a-z]+)/.exec(s);
+  if (m) return (DICT[S.lang]["E_" + m[1]] || DICT.en["E_" + m[1]] || s).replace("{p}", provName(m[2]));
+  if (s.startsWith("RATE_LIMIT")) return t("E_RATE_LIMIT");
   return DICT[S.lang]["E_" + s] || s;
 };
 document.documentElement.dataset.theme = S.theme;
+const PROVIDERS = {
+  google: { name: "Google AI Studio", url: "https://aistudio.google.com/apikey", ph: "AIza…" },
+  elevenlabs: { name: "ElevenLabs", url: "https://elevenlabs.io/app/settings/api-keys", ph: "sk_…" },
+  fal: { name: "fal.ai", url: "https://fal.ai/dashboard/keys", ph: "xxxxxxxx-…:…" },
+  deepseek: { name: "DeepSeek", url: "https://platform.deepseek.com/api_keys", ph: "sk-…" },
+  replicate: { name: "Replicate", url: "https://replicate.com/account/api-tokens", ph: "r8_…" },
+};
+const provName = (p) => (PROVIDERS[p] && PROVIDERS[p].name) || p;
+const hasKey = (p) => !p || !!S.keys[p];
+const engProv = (id) => (id && id.includes(":") ? id.split(":")[0] : id === "local" || id === "manual" ? null : id);
 
 // ------------------------------------------------------------------ DOM yordamchilari
 function h(tag, props, ...kids) {
@@ -104,7 +118,7 @@ function authPage() {
     e.preventDefault(); err.textContent = "";
     if (!u.value.trim() || !p.value) return;
     btn.disabled = true;
-    try { S.auth = await invoke("login", { username: u.value, password: p.value }); S.route = "projects"; render(); refreshKey(); }
+    try { S.auth = await invoke("login", { username: u.value, password: p.value }); S.route = "projects"; await refreshKeys(); render(); }
     catch (x) { err.textContent = errText(x); }
     finally { btn.disabled = false; }
   } },
@@ -130,7 +144,7 @@ function shell() {
   let subCard;
   if (S.auth.offline) subCard = h("div", { class: "sub-card" }, h("div", { class: "t" }, t("sub")), h("div", { class: "v" }, h("span", { class: "dot warn" }), t("offline")));
   else if (sub && sub.allowed) subCard = h("div", { class: "sub-card" }, h("div", { class: "t" }, t("sub")),
-    h("div", { class: "v" }, h("span", { class: "dot ok" }), t("sub_active"), sub.tier === "pro" && h("span", { class: "pro-tag", style: "margin-left:8px" }, "PRO")),
+    h("div", { class: "v" }, h("span", { class: "dot ok" }), sub.plan === "trial" ? t("sub_trial") : t("sub_active")),
     h("div", { class: "small muted" }, S.lang === "ru" || S.lang === "en" ? `${t("sub_until")} ${fmtDate(sub.expires_at)}` : `${fmtDate(sub.expires_at)} ${t("sub_until")}`),
     h("button", { class: "btn sm block", style: "margin-top:10px", onclick: () => openUrl(S.info.bot_url) }, t("sub_extend")));
   else subCard = h("div", { class: "sub-card" }, h("div", { class: "t" }, t("sub")), h("div", { class: "v" }, h("span", { class: "dot bad" }), t("sub_none")),
@@ -147,7 +161,7 @@ function shell() {
 function go(route, id) { S.route = route; S.projectId = id || null; S.onDropAudio = null; stopAudio(); render(); }
 async function doLogout() {
   await invoke("logout");
-  S.auth = { logged_in: false }; S.live = {}; S.hasKey = false; S.voices = null; S.voicesErr = null; S.route = "projects";
+  S.auth = { logged_in: false }; S.live = {}; S.keys = {}; S.voices = {}; S.catalog = null; S.route = "projects";
   render();
 }
 
@@ -219,55 +233,48 @@ function playButton(key, getPath) {
 }
 const voiceSub = (v) => [v.gender === "f" ? t("female") : v.gender === "m" ? t("male") : null, styleName(v.style)].filter(Boolean).join(" · ");
 
-/** Ovozlar ro'yxati (kalit, yuklash, xato holatlari bilan). */
-function voicePicker({ selected, onSelect, lang, compact }) {
-  const box = h("div", {});
-  const draw = () => {
-    box.replaceChildren();
-    if (!S.hasKey) {
-      box.append(h("div", { class: "notice" }, h("div", { class: "grow" }, h("b", {}, t("need_key")), h("span", { class: "muted small" }, t("need_key_sub"))),
-        h("button", { class: "btn primary sm", onclick: () => go("settings") }, t("open_settings"))));
-      return;
-    }
-    if (S.voicesErr) { box.append(h("div", { class: "err" }, errText(S.voicesErr)), h("button", { class: "btn sm", onclick: () => { S.voicesErr = null; S.voices = null; draw(); loadVoices().then(draw); } }, t("retry"))); return; }
-    if (!S.voices) { box.append(h("div", { class: "row muted" }, h("div", { class: "spin" }), "…")); loadVoices().then(draw); return; }
-    box.append(h("div", { class: "voices" + (compact ? " compact" : "") }, S.voices.map((v) => {
-      const card = h("div", { class: "voice" + (selected() === v.name ? " on" : ""), onclick: () => {
-        onSelect(v.name);
-        box.querySelectorAll(".voice").forEach((x) => x.classList.remove("on")); card.classList.add("on");
-      } },
-        h("div", { class: "av" }, v.name.slice(0, 2)),
-        h("div", { style: "min-width:0" }, h("div", { class: "nm" }, v.name), h("div", { class: "st" }, voiceSub(v))),
-        playButton("voice:" + v.name, () => invoke("preview_voice", { voice: v.name, lang: lang() })));
-      return card;
-    })));
-  };
-  draw();
-  return box;
+/** Tanlangan TTS modelining ovozlari (keshlanadi). */
+function loadVoices(engine) {
+  const c = S.voices[engine];
+  if (c && (c.list || c.loading)) return c.loading || Promise.resolve();
+  const e = (S.voices[engine] = { loading: null, list: null, err: null });
+  e.loading = invoke("list_voices", { engine }).then((v) => { e.list = v; }).catch((x) => { e.err = x; }).finally(() => { e.loading = null; });
+  return e.loading;
+}
+const voiceName = (engine, id) => { const l = (S.voices[engine] || {}).list || []; const v = l.find((x) => x.id === id); return v ? v.name : id; };
+
+function handleStartError(x) {
+  const s = String(x);
+  if (s.startsWith("SUB_")) subExpiredModal();
+  else if (s === "SESSION_EXPIRED") { S.auth = { logged_in: false }; render(); toast(t("E_SESSION_EXPIRED"), true); }
+  else if (s.startsWith("NO_KEY:")) modal({ title: t("need_key_t"), text: errText(s), actions: [{ label: t("close") }, { label: t("open_settings"), cls: "primary", fn: () => go("settings") }] });
+  else toast(errText(x), true);
 }
 
-const isPro = () => S.auth && S.auth.sub && S.auth.sub.tier === "pro";
-function proModal() {
-  modal({ title: t("pro_required_t"), text: t("pro_required_d"),
-    actions: [{ label: t("close") }, { label: t("open_bot"), cls: "primary", fn: () => openUrl(S.info.bot_url) }] });
+async function loadCatalog(force) {
+  if (S.catalog && !force) return S.catalog;
+  if (!S._catLoading) S._catLoading = invoke("catalog").then((c) => { S.catalog = c; S.whisper.ready = c.whisper && c.whisper.ready; return c; }).finally(() => { S._catLoading = null; });
+  return S._catLoading;
+}
+const usd = (x) => (x < 0.1 ? "<$0.10" : "$" + x.toFixed(2));
+
+/** Bosqich uchun tanlov (SRT / tarjima / TTS). Kaliti yo'q variantlar o'chiq. */
+function engineSelect(items, value, onChange) {
+  const sel = h("select", { class: "input", onchange: (e) => onChange(e.target.value) },
+    items.map((it) => h("option", { value: it.id, selected: it.id === value, disabled: it.disabled }, it.text)));
+  return sel;
 }
 
 function newPage() {
   const d = S.draft;
-  if (d.mode === "pro" && !isPro()) d.mode = "auto";
   const wrap = h("div", { class: "page" }, head(t("new_title"), t("new_sub")));
 
   // rejim
   const MODES = [["auto", "mode_auto", "mode_auto_d"], ["manual", "mode_manual", "mode_manual_d"], ["pro", "mode_pro", "mode_pro_d"]];
-  const modeBox = h("div", { class: "modes" }, MODES.map(([k, title, desc]) => {
-    const locked = k === "pro" && !isPro();
-    return h("button", { class: "mode" + (d.mode === k ? " on" : "") + (locked ? " locked" : ""), onclick: () => {
-      if (locked) return proModal();
-      d.mode = k; localStorage.setItem("mode", k); render();
-    } },
-      h("div", { class: "row" }, h("b", { class: "grow" }, t(title)), k === "pro" && h("span", { class: "pro-tag" }, locked ? "🔒 PRO" : "PRO")),
-      h("span", { class: "muted small" }, t(desc)));
-  }));
+  const modeBox = h("div", { class: "modes" }, MODES.map(([k, title, desc]) =>
+    h("button", { class: "mode" + (d.mode === k ? " on" : ""), onclick: () => { d.mode = k; localStorage.setItem("mode", k); render(); } },
+      h("div", { class: "row" }, h("b", { class: "grow" }, t(title)), k === "manual" && h("span", { class: "free-tag" }, t("free"))),
+      h("span", { class: "muted small" }, t(desc)))));
 
   // manba
   const srcBody = h("div", {});
@@ -297,6 +304,32 @@ function newPage() {
   const langSel = h("select", { class: "input", onchange: (e) => { d.lang = e.target.value; localStorage.setItem("dubLang", d.lang); stopAudio(); } },
     S.langs.map((l) => h("option", { value: l.code, selected: l.code === d.lang }, `${l.name} — ${l.english}`)));
 
+  // modellar (SRT / tarjima / TTS)
+  const models = h("div", {}, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
+  const keyNote = (p) => (hasKey(p) ? "" : `  (${t("no_key_short")})`);
+  const drawModels = (c) => {
+    const pro = d.mode === "pro", manual = d.mode === "manual";
+    const stt = c.stt.map((e) => ({ id: e.id, disabled: !e.available || (pro && !e.diarize),
+      text: (e.id === "local" ? t("stt_local") : `${e.label} · ${provName(e.provider)}`) + (e.id === "local" ? "" : keyNote(e.provider)) + (pro && !e.diarize ? `  (${t("no_diarize")})` : "") }));
+    if (stt.find((x) => x.id === d.stt && x.disabled) || !stt.find((x) => x.id === d.stt)) { const ok = stt.find((x) => !x.disabled); d.stt = ok ? ok.id : d.stt; }
+    const trs = [{ id: "manual", text: t("tr_manual") }].concat([...c.translators].sort((a, b) => (b.available - a.available))
+      .map((e) => ({ id: e.id, disabled: !e.available, text: `${e.label} · ${provName(e.provider)} — ≈ ${usd(e.usd_per_hour)} / ${t("per_hour")}${keyNote(e.provider)}` })));
+    if (!trs.find((x) => x.id === d.translator && !x.disabled)) d.translator = "manual";
+    const tts = c.tts.map((e) => ({ id: e.id, disabled: !e.available, text: `${e.label} · ${provName(e.provider)}${keyNote(e.provider)}` }));
+    if (!tts.find((x) => x.id === d.tts && !x.disabled)) { const ok = tts.find((x) => !x.disabled); if (ok) d.tts = ok.id; }
+    const save = (k) => (v) => { d[k] = v; localStorage.setItem(k, v); drawModels(c); };
+    const row = (label, hint, sel) => h("div", { class: "field" }, h("label", {}, label), sel, hint && h("div", { class: "hint", style: "margin-top:6px" }, hint));
+    const anyKey = Object.values(S.keys).some(Boolean);
+    models.replaceChildren(
+      row(t("stage_stt"), d.stt === "local" ? (S.whisper.ready ? t("stt_local_ready") : t("stt_local_dl")) : pro ? t("stt_pro_hint") : null, engineSelect(stt, d.stt, save("stt"))),
+      !manual && row(t("stage_tr"), d.translator === "manual" ? t("tr_manual_hint") : t("tr_price_hint"), engineSelect(trs, d.translator, save("translator"))),
+      !manual && row(t("stage_tts"), null, engineSelect(tts, d.tts, save("tts"))),
+      manual && h("p", { class: "desc", style: "margin:0" }, t("how_manual_d")),
+      !manual && !anyKey && h("div", { class: "notice", style: "margin-top:10px" }, h("div", { class: "grow" }, h("b", {}, t("need_key_t")), h("span", { class: "muted small" }, t("need_key_sub"))),
+        h("button", { class: "btn primary sm", onclick: () => go("settings") }, t("open_settings"))));
+  };
+  loadCatalog().then(drawModels).catch((x) => models.replaceChildren(h("div", { class: "err" }, errText(x))));
+
   // fon ovozi: savol + sababi
   const bgSeg = h("div", { class: "seg", style: "margin:0" }, [[true, "keep_bg_yes"], [false, "keep_bg_no"]].map(([v, l]) =>
     h("button", { class: d.keepBg === v ? "on" : "", onclick: (e) => { d.keepBg = v; localStorage.setItem("keepBg", v ? "1" : "0"); [...bgSeg.children].forEach((b) => b.classList.remove("on")); e.target.classList.add("on"); } }, t(l))));
@@ -304,13 +337,14 @@ function newPage() {
   const startBtn = h("button", { class: "btn primary lg", onclick: start }, t("start"));
   async function start() {
     if (d.kind === "file" ? !d.file : !d.url) return toast(t("select_source"), true);
-    if (!S.hasKey) return toast(t("E_NO_REPLICATE_KEY"), true);
-    if (d.mode === "auto" && !d.voice) return toast(t("select_voice"), true);
-    if (d.mode === "pro" && !isPro()) return proModal();
+    const need = [d.stt].concat(d.mode === "manual" ? [] : [d.translator, d.tts]).map(engProv).filter(Boolean);
+    const miss = need.find((p) => !hasKey(p));
+    if (miss) return handleStartError("NO_KEY:" + miss);
+    if (d.mode === "pro" && d.stt === "local") return toast(t("E_PRO_NEEDS_CLOUD_STT"), true);
     startBtn.disabled = true; startBtn.textContent = t("starting");
     try {
       const p = await invoke("create_project", { name: d.name, sourceKind: d.kind, source: d.kind === "file" ? d.file : d.url,
-        targetLang: d.lang, voice: d.mode === "auto" ? d.voice : null, keepBackground: d.keepBg, mode: d.mode });
+        targetLang: d.lang, voice: null, keepBackground: d.keepBg, mode: d.mode, stt: d.stt, translator: d.translator, tts: d.tts });
       try { await invoke("start_project", { id: p.id }); }
       catch (x) { handleStartError(x); go("project", p.id); return; }
       S.draft = { ...d, file: null, url: "", name: "" };
@@ -325,26 +359,12 @@ function newPage() {
     h("div", { class: "card" }, h("h3", { style: "margin-bottom:14px" }, t("source")), seg, srcBody,
       h("div", { class: "field", style: "margin:18px 0 0" }, h("label", {}, t("name")), nameInp)),
     h("div", { class: "card" }, h("h3", {}, t("dub_lang")), h("p", { class: "desc" }, t("dub_lang_hint")), langSel),
-    d.mode === "auto" && h("div", { class: "card" }, h("h3", {}, t("voice")), h("p", { class: "desc" }, t("voice_hint")),
-      voicePicker({ selected: () => d.voice, onSelect: (v) => { d.voice = v; localStorage.setItem("voice", v); }, lang: () => d.lang })),
-    d.mode === "pro" && h("div", { class: "card" }, h("h3", {}, t("voice")), h("p", { class: "desc", style: "margin:0" }, t("pro_voice_later"))),
-    d.mode === "manual" && h("div", { class: "card" }, h("h3", {}, t("how_manual")), h("p", { class: "desc", style: "margin:0" }, t("how_manual_d"))),
+    h("div", { class: "card" }, h("h3", {}, t("models")), h("p", { class: "desc" }, t("models_hint")), models),
+    h("div", { class: "card" }, h("h3", {}, t("voice")), h("p", { class: "desc", style: "margin:0" }, d.mode === "manual" ? t("voice_manual") : t("voice_later"))),
     h("div", { class: "card" }, h("div", { class: "row" },
       h("div", { class: "grow" }, h("h3", {}, t("keep_bg_q")), h("p", { class: "desc", style: "margin:0" }, t("keep_bg_why"))), bgSeg)),
     h("div", { class: "sticky-foot" }, startBtn)].filter(Boolean));
   return wrap;
-}
-async function loadVoices() {
-  if (S._voicesLoading) return S._voicesLoading;
-  S._voicesLoading = invoke("list_voices").then((v) => { S.voices = v; }).catch((x) => { S.voicesErr = x; }).finally(() => { S._voicesLoading = null; });
-  return S._voicesLoading;
-}
-function handleStartError(x) {
-  const s = String(x);
-  if (s.startsWith("SUB_")) subExpiredModal();
-  else if (s === "PRO_REQUIRED") proModal();
-  else if (s === "SESSION_EXPIRED") { S.auth = { logged_in: false }; render(); toast(t("E_SESSION_EXPIRED"), true); }
-  else toast(errText(x), true);
 }
 
 async function copyText(text) {
@@ -373,24 +393,29 @@ function waitingCard(p, redraw) {
   const box = h("div", { class: "card wait-card" });
   if (w.kind === "voices") {
     const chosen = { ...(p.voices || {}) };
+    const eng = p.tts;
     const list = h("div", { class: "speakers" });
+    const single = p.mode !== "pro";
     const drawList = () => {
+      const vs = S.voices[eng] || {};
+      if (vs.err) { list.replaceChildren(h("div", { class: "err" }, errText(vs.err)), h("button", { class: "btn sm", onclick: () => { delete S.voices[eng]; loadVoices(eng).then(drawList); drawList(); } }, t("retry"))); return; }
+      if (!vs.list) { list.replaceChildren(h("div", { class: "row muted" }, h("div", { class: "spin" }), "…")); return; }
       list.replaceChildren(...p.speakers.map((sp, i) => {
-        const sel = h("select", { class: "input", onchange: (e) => { chosen[sp.id] = e.target.value; } },
+        const sel = h("select", { class: "input", onchange: (e) => { chosen[sp.id] = e.target.value; stopAudio(); } },
           h("option", { value: "" }, "— " + t("choose_voice") + " —"),
-          (S.voices || []).map((v) => h("option", { value: v.name, selected: chosen[sp.id] === v.name }, `${v.name} · ${voiceSub(v)}`)));
+          vs.list.map((v) => h("option", { value: v.id, selected: chosen[sp.id] === v.id }, [v.name, voiceSub(v)].filter(Boolean).join(" · "))));
         return h("div", { class: "speaker" },
-          h("div", { class: "av" }, i + 1),
-          h("div", { class: "grow" }, h("div", { class: "nm" }, `${t("speaker")} ${i + 1}`),
+          h("div", { class: "av" }, single ? "🎙" : i + 1),
+          h("div", { class: "grow" }, h("div", { class: "nm" }, single ? t("voice") : `${t("speaker")} ${i + 1}`),
             h("div", { class: "muted small" }, `${sp.lines} ${t("lines_n")} · ${Math.round(sp.seconds)}s`)),
           sp.sample && h("div", { class: "row small muted" }, t("original_voice"), playButton("sample:" + sp.id, async () => sp.sample)),
           h("div", { class: "row", style: "min-width:280px" }, sel,
-            playButton("pv:" + sp.id, async () => { if (!chosen[sp.id]) throw t("choose_voice"); return invoke("preview_voice", { voice: chosen[sp.id], lang: p.target_lang }); })));
+            playButton("pv:" + sp.id, async () => { if (!chosen[sp.id]) throw t("choose_voice"); return invoke("preview_voice", { engine: eng, voice: chosen[sp.id], lang: p.target_lang }); })));
       }));
     };
-    if (!S.voices) loadVoices().then(drawList);
+    loadVoices(eng).then(drawList);
     drawList();
-    box.append(h("h3", {}, t("w_voices_t")), h("p", { class: "desc" }, t("w_voices_d")), list,
+    box.append(h("h3", {}, single ? t("w_voice1_t") : t("w_voices_t")), h("p", { class: "desc" }, single ? t("w_voice1_d") : t("w_voices_d")), list,
       h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" }, h("button", { class: "btn primary", onclick: async () => {
         if (p.speakers.some((sp) => !chosen[sp.id])) return toast(t("E_NO_VOICE"), true);
         try { await invoke("submit_voices", { id: p.id, voices: chosen }); await resume(); } catch (x) { toast(errText(x), true); }
@@ -400,8 +425,10 @@ function waitingCard(p, redraw) {
   if (w.kind === "translation" || w.kind === "audio") {
     const partN = (w.part || 0) + 1;
     const total = (p.parts || []).length;
+    const manualMode = p.mode === "manual";
     box.append(h("div", { class: "row" }, h("span", { class: "badge running" }, `${t("part")} ${partN} / ${total}`),
-      h("div", { class: "steps-mini grow" }, h("span", { class: w.kind === "translation" ? "on" : "done" }, "1. " + t("w_tr_short")), h("span", { class: w.kind === "audio" ? "on" : "" }, "2. " + t("w_audio_short")))));
+      manualMode ? h("div", { class: "steps-mini grow" }, h("span", { class: w.kind === "translation" ? "on" : "done" }, "1. " + t("w_tr_short")), h("span", { class: w.kind === "audio" ? "on" : "" }, "2. " + t("w_audio_short")))
+        : h("div", { class: "grow muted small" }, t("w_tr_auto_note"))));
     const body = h("div", {}, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
     box.append(body);
     invoke("manual_info", { id: p.id }).then((info) => {
@@ -410,13 +437,13 @@ function waitingCard(p, redraw) {
         const paste = h("textarea", { class: "input mono", rows: 8, placeholder: t("paste_ph") });
         const err = h("div", { class: "err" });
         body.replaceChildren(
-          h("h3", { style: "margin-top:14px" }, t("w_tr_t")), h("p", { class: "desc" }, t("w_tr_d").replace("{n}", info.count)),
+          h("h3", { style: "margin-top:14px" }, manualMode ? t("w_tr_t") : t("w_tr_short")), h("p", { class: "desc" }, t("w_tr_d").replace("{n}", info.count)),
           copyBlock(info.prompt, 9),
           linkBtns([["Gemini", "https://gemini.google.com/app"], ["ChatGPT", "https://chatgpt.com/"], ["Claude", "https://claude.ai/new"]]),
           h("h3", { style: "margin-top:20px" }, t("w_tr_paste")), paste, err,
           h("div", { class: "row", style: "justify-content:flex-end;margin-top:12px" }, h("button", { class: "btn primary", onclick: async () => {
             err.textContent = "";
-            try { await invoke("submit_translation", { id: p.id, part: info.part, text: paste.value }); redraw(); }
+            try { await invoke("submit_translation", { id: p.id, part: info.part, text: paste.value }); if (manualMode) redraw(); else await resume(); }
             catch (x) { err.textContent = errText(x); }
           } }, t("check_continue"))));
       } else {
@@ -427,6 +454,7 @@ function waitingCard(p, redraw) {
         S.onDropAudio = submitAudio;
         body.replaceChildren(
           h("h3", { style: "margin-top:14px" }, t("w_audio_t")), h("p", { class: "desc" }, t("w_audio_d")),
+          info.sample && h("div", { class: "row small muted", style: "margin-bottom:10px" }, t("original_voice_hint"), playButton("sample:manual", async () => info.sample)),
           copyBlock(info.tts_text || "", 8),
           linkBtns([["Google AI Studio (Gemini 3.8 Flash TTS)", "https://aistudio.google.com/generate-speech"], ["ElevenLabs v4", "https://elevenlabs.io/app/speech-synthesis/text-to-speech"]]),
           h("p", { class: "hint", style: "margin:10px 0 0" }, t("audio_hint")),
@@ -468,7 +496,7 @@ function projectPage() {
     const modeLabel = t("mode_" + (p.mode || "auto"));
     const out = [];
     out.push(h("button", { class: "back", onclick: () => go("projects") }, svg(I.back, 16), t("back")));
-    out.push(head(p.name, [modeLabel, langName(p.target_lang), p.mode === "auto" ? p.voice : null, p.keep_background === false ? t("no_bg") : null,
+    out.push(head(p.name, [modeLabel, langName(p.target_lang), p.keep_background === false ? t("no_bg") : null,
       p.duration_ms ? fmtTime(p.duration_ms) : null].filter(Boolean).join(" · "), actions));
 
     // umumiy holat
@@ -482,7 +510,7 @@ function projectPage() {
     if (waiting) out.push(waitingCard(p, draw));
 
     // natija
-    if (status === "done" && p.output) out.push(resultCard(p.output, t("result"), true));
+    if (status === "done" && p.output) out.push(resultCard(p.output, t("result"), p.id));
 
     // partlar
     if (parts && parts.length) {
@@ -510,36 +538,88 @@ function toggleVideo(el, path) {
   if (v) { v.remove(); return; }
   el.append(h("video", { src: fileSrc(path), controls: true, autoplay: true }));
 }
-function resultCard(path, title) {
+function resultCard(path, title, id) {
+  const subBox = h("div", { class: "row wrap", style: "margin-top:12px" });
+  if (id) {
+    const subBtn = h("button", { class: "btn sm", onclick: async () => {
+      subBtn.disabled = true; subBtn.replaceChildren(h("div", { class: "spin" }), t("sub_making"));
+      try {
+        const r = await invoke("subtitled_video", { id });
+        subBtn.replaceChildren(t("sub_video"));
+        if (!r.burned) toast(t("sub_soft"));
+        modal({ title: t("sub_ready"), text: r.path, actions: [{ label: t("reveal"), fn: () => invoke("reveal_path", { path: r.path }) },
+          { label: t("save_as"), cls: "primary", fn: async () => { try { if (await invoke("save_file", { from: r.path })) toast(t("saved")); } catch (x) { toast(errText(x), true); } } }] });
+      } catch (x) { subBtn.replaceChildren(t("sub_video")); toast(errText(x), true); }
+      finally { subBtn.disabled = false; }
+    } }, t("sub_video"));
+    subBox.append(h("span", { class: "muted small" }, t("subtitles") + ":"),
+      h("button", { class: "btn sm", onclick: async () => { try { if (await invoke("save_srt", { id })) toast(t("saved")); } catch (x) { toast(errText(x), true); } } }, t("sub_srt")),
+      subBtn);
+  }
   return h("div", { class: "card result" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, title),
       h("button", { class: "btn sm ghost", onclick: () => invoke("reveal_path", { path }) }, t("reveal")),
       h("button", { class: "btn sm primary", onclick: async () => {
         try { if (await invoke("save_file", { from: path })) toast(t("saved")); } catch (x) { toast(errText(x), true); }
       } }, t("save_as"))),
-    h("video", { src: fileSrc(path), controls: true }));
+    h("video", { src: fileSrc(path), controls: true }),
+    id && subBox);
 }
 
 // ---------- sozlamalar
+function keyCard(prov) {
+  const info = PROVIDERS[prov];
+  const has = !!S.keys[prov];
+  const inp = h("input", { class: "input", type: "password", placeholder: has ? "••••••••••••••••" : info.ph, spellcheck: "false", autocomplete: "off" });
+  const err = h("div", { class: "err" });
+  const saveBtn = h("button", { class: "btn primary", onclick: async () => {
+    err.textContent = ""; if (!inp.value.trim()) return;
+    saveBtn.disabled = true; saveBtn.textContent = t("starting");
+    try { await invoke("set_provider_key", { provider: prov, value: inp.value }); await refreshKeys(); S.catalog = null; S.voices = {}; toast(t("key_saved")); render(); }
+    catch (x) { err.textContent = errText(x); }
+    finally { saveBtn.disabled = false; saveBtn.textContent = t("key_save"); }
+  } }, t("key_save"));
+  return h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { class: "grow" }, info.name), has && h("span", { class: "badge done" }, "● " + t("key_ok"))),
+    h("p", { class: "desc" }, t("key_use_" + prov)),
+    h("div", { class: "row" }, h("div", { class: "grow" }, inp), saveBtn), err,
+    h("div", { class: "row" },
+      h("button", { class: "btn sm ghost", onclick: () => openUrl(info.url) }, svg(I.link, 14), t("key_get")),
+      has && h("button", { class: "btn sm ghost danger", onclick: async () => { await invoke("remove_provider_key", { provider: prov }); await refreshKeys(); S.catalog = null; S.voices = {}; render(); } }, t("key_remove"))));
+}
+
+function whisperCard() {
+  const w = S.whisper;
+  const body = h("div", {});
+  const draw = () => {
+    body.replaceChildren();
+    if (w.ready) { body.append(h("span", { class: "badge done" }, "● " + t("whisper_ready"))); return; }
+    if (w.dl) {
+      const pct = w.dl.total ? w.dl.done / w.dl.total : 0;
+      body.append(h("div", { class: "row" }, h("div", { class: "grow small" }, `${Math.round(w.dl.done / 1048576)} / ${Math.round((w.dl.total || 0) / 1048576)} MB`),
+        h("button", { class: "btn sm ghost", onclick: () => invoke("cancel_whisper") }, t("cancel"))),
+      h("div", { class: "bar", style: "margin-top:8px" }, h("i", { style: `width:${pct * 100}%` })));
+      return;
+    }
+    body.append(h("button", { class: "btn primary", onclick: async () => {
+      w.dl = { done: 0, total: 0 }; draw();
+      try { await invoke("download_whisper"); w.ready = true; toast(t("whisper_ready")); }
+      catch (x) { toast(errText(x), true); }
+      finally { w.dl = null; S.catalog = null; draw(); }
+    } }, t("whisper_dl")));
+  };
+  draw();
+  body._draw = draw;
+  return h("div", { class: "card", id: "whisper-card" }, h("h3", {}, t("whisper_t")), h("p", { class: "desc" }, t("whisper_d")), body);
+}
+
 function settingsPage() {
   const wrap = h("div", { class: "page" }, head(t("settings_title")));
-  const kInp = h("input", { class: "input", type: "password", placeholder: S.hasKey ? "r8_••••••••••••••••" : "r8_…", spellcheck: "false" });
-  const kErr = h("div", { class: "err" });
-  const saveBtn = h("button", { class: "btn primary", onclick: async () => {
-    kErr.textContent = ""; if (!kInp.value.trim()) return;
-    saveBtn.disabled = true;
-    try { await invoke("set_replicate_key", { value: kInp.value }); S.hasKey = true; S.voices = null; S.voicesErr = null; toast(t("key_saved")); render(); }
-    catch (x) { kErr.textContent = errText(String(x).split(":")[0]); }
-    finally { saveBtn.disabled = false; }
-  } }, t("key_save"));
+  invoke("whisper_status").then((s) => { if (s.ready !== S.whisper.ready) { S.whisper.ready = s.ready; const c = document.getElementById("whisper-card"); if (c) c.replaceWith(whisperCard()); } }).catch(() => {});
   wrap.append(
-    h("div", { class: "card" }, h("div", { class: "row" }, h("h3", { class: "grow" }, t("key_title")), S.hasKey && h("span", { class: "badge done" }, "● " + t("key_ok"))),
-      h("p", { class: "desc" }, t("key_desc")),
-      h("div", { class: "row" }, h("div", { class: "grow" }, kInp), saveBtn),
-      kErr,
-      h("div", { class: "row" },
-        h("button", { class: "btn sm ghost", onclick: () => openUrl("https://replicate.com/account/api-tokens") }, svg(I.link, 14), t("key_get")),
-        S.hasKey && h("button", { class: "btn sm ghost danger", onclick: async () => { await invoke("remove_replicate_key"); S.hasKey = false; S.voices = null; render(); } }, t("key_remove")))),
+    h("h3", { style: "margin:4px 0 4px;font-size:15px" }, t("keys_title")), h("p", { class: "desc" }, t("keys_desc")),
+    ...Object.keys(PROVIDERS).map(keyCard),
+    whisperCard(),
     h("div", { class: "card" }, h("h3", { style: "margin-bottom:12px" }, t("ui_lang")), langPills()),
     h("div", { class: "card" }, h("h3", { style: "margin-bottom:12px" }, t("theme")), h("p", { class: "desc" }, " "),
       h("div", { class: "row" }, [["light", "light"], ["dark", "dark"]].map(([k, l]) =>
@@ -552,7 +632,17 @@ function settingsPage() {
 }
 
 // ------------------------------------------------------------------ hodisalar
-async function refreshKey() { S.hasKey = await invoke("has_replicate_key"); }
+async function refreshKeys() {
+  try { const l = await invoke("provider_keys"); S.keys = Object.fromEntries(l.map((x) => [x.id, x.has_key])); } catch { S.keys = {}; }
+}
+
+T.event.listen("whisper", (e) => {
+  const v = e.payload || {};
+  if (v.ready) S.whisper.ready = true; else if (S.whisper.dl) S.whisper.dl = { done: v.done, total: v.total };
+  const c = document.getElementById("whisper-card");
+  const b = c && c.lastChild;
+  if (b && b._draw) b._draw();
+});
 
 T.event.listen("progress", (e) => {
   const v = e.payload;
@@ -599,11 +689,11 @@ document.addEventListener("contextmenu", (e) => { if (!["INPUT", "TEXTAREA"].inc
 (async () => {
   S.info = await invoke("app_info");
   S.langs = await invoke("list_langs");
-  await refreshKey();
   const running = await invoke("running_project");
   if (running) S.live[running] = { status: "running" };
   root.replaceChildren(h("div", { style: "height:100%;display:grid;place-items:center" }, h("div", { class: "spin" })));
   try { S.auth = await invoke("auth_status"); } catch { S.auth = { logged_in: false }; }
+  if (S.auth.logged_in) await refreshKeys();
   render();
   // obuna holatini vaqti-vaqti bilan yangilash
   setInterval(async () => { if (S.auth && S.auth.logged_in) { try { const a = await invoke("auth_status"); const changed = JSON.stringify(a) !== JSON.stringify(S.auth); S.auth = a; if (changed && S.route !== "new") render(); } catch {} } }, 5 * 60 * 1000);

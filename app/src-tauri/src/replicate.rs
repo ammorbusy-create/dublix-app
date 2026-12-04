@@ -166,6 +166,11 @@ impl Client {
         self.send(|| self.auth(self.http.get(format!("{}/account", base())))).await
     }
 
+    /// Ixtiyoriy GET so'rov (masalan modellar to'plami).
+    pub async fn api_get(&self, path: &str) -> Result<Value> {
+        self.send(|| self.auth(self.http.get(format!("{}/{}", base(), path.trim_start_matches('/'))))).await
+    }
+
     /// Model sxemasi (bir marta olinadi va eslab qolinadi).
     pub async fn schema(&self, model: &str) -> Result<std::sync::Arc<Schema>> {
         let mut cache = self.schemas.lock().await;

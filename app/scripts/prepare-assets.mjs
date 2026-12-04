@@ -1,4 +1,4 @@
-// Frontend'ni yig'adi (minify) va ilova ichiga qo'shiladiganlarni tayyorlaydi: ffmpeg, yt-dlp, ONNX Runtime, vokal modeli.
+// Frontend'ni yig'adi (minify) va ilova ichiga qo'shiladiganlarni tayyorlaydi: ffmpeg, yt-dlp, whisper-cli, ONNX Runtime, vokal modeli.
 // Ishlatish: node scripts/prepare-assets.mjs [--placeholder]   (--placeholder: faqat kompilyatsiyani tekshirish uchun bo'sh fayllar)
 import { build } from "esbuild";
 import { execSync } from "node:child_process";
@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 const ORT_VERSION = "1.23.2";
+const WHISPER_TAG = "v1.9.6";
 const MODEL_SHA256 = "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b";
 
 const require = createRequire(import.meta.url);
@@ -59,8 +60,8 @@ fs.mkdirSync(res, { recursive: true });
 const ortName = triple.includes("windows") ? "onnxruntime.dll" : triple.includes("apple") ? "libonnxruntime.dylib" : "libonnxruntime.so";
 
 if (placeholder) {
-  for (const n of ["ffmpeg", "yt-dlp"]) if (!fs.existsSync(target(n))) fs.writeFileSync(target(n), "");
-  for (const n of ["vocals.onnx", ortName]) if (!fs.existsSync(path.join(res, n))) fs.writeFileSync(path.join(res, n), "");
+  for (const n of ["ffmpeg", "yt-dlp", "whisper-cli"]) if (!fs.existsSync(target(n))) fs.writeFileSync(target(n), "");
+  for (const n of ["vocals.onnx", ortName, "silero-vad.bin"]) if (!fs.existsSync(path.join(res, n))) fs.writeFileSync(path.join(res, n), "");
 } else {
   // ffmpeg: maqsad arxitektura uchun tayyor build (ffmpeg-static loyihasi relizlaridan)
   if (!fs.existsSync(target("ffmpeg")) || fs.statSync(target("ffmpeg")).size < 1000) {
@@ -76,6 +77,45 @@ if (placeholder) {
   if (!fs.existsSync(target("yt-dlp")) || fs.statSync(target("yt-dlp")).size < 1000) {
     const asset = triple.includes("windows") ? "yt-dlp.exe" : triple.includes("apple") ? "yt-dlp_macos" : "yt-dlp_linux";
     await download(`https://github.com/yt-dlp/yt-dlp/releases/latest/download/${asset}`, target("yt-dlp"));
+  }
+  // whisper-cli (whisper.cpp, manbadan; maqsad arxitektura uchun) + Silero VAD modeli (repo ichida)
+  const wcache = path.join(root, ".cache", "whisper-bin", WHISPER_TAG, triple);
+  if ((!fs.existsSync(target("whisper-cli")) || fs.statSync(target("whisper-cli")).size < 100000) && fs.existsSync(path.join(wcache, "whisper-cli" + exe))) {
+    fs.copyFileSync(path.join(wcache, "whisper-cli" + exe), target("whisper-cli"));
+    fs.chmodSync(target("whisper-cli"), 0o755);
+    fs.copyFileSync(path.join(wcache, "silero-vad.bin"), path.join(res, "silero-vad.bin"));
+  }
+  if (!fs.existsSync(target("whisper-cli")) || fs.statSync(target("whisper-cli")).size < 100000) {
+    const src = path.join(root, ".cache", "whisper.cpp-" + WHISPER_TAG);
+    if (!fs.existsSync(path.join(src, "CMakeLists.txt"))) {
+      fs.rmSync(src, { recursive: true, force: true });
+      execSync(`git clone -q --depth 1 --branch ${WHISPER_TAG} https://github.com/ggml-org/whisper.cpp "${src}"`, { stdio: "inherit" });
+    }
+    const bdir = path.join(src, "build-" + triple);
+    const flags = ["-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DWHISPER_BUILD_TESTS=OFF", "-DWHISPER_BUILD_SERVER=OFF",
+      "-DGGML_NATIVE=OFF", "-DWHISPER_SDL2=OFF", "-DWHISPER_CURL=OFF", "-DGGML_OPENMP=OFF"];
+    if (triple.startsWith("x86_64")) flags.push("-DGGML_AVX=ON", "-DGGML_AVX2=ON", "-DGGML_FMA=ON", "-DGGML_F16C=ON");
+    if (triple.includes("apple")) {
+      flags.push("-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0", `-DCMAKE_OSX_ARCHITECTURES=${triple.startsWith("aarch64") ? "arm64" : "x86_64"}`);
+      // Apple Silicon: Metal (GPU) tezlashtirish, shader ichiga joylanadi. Intel Mac: faqat CPU (eski GPU'larda xatosiz)
+      flags.push(triple.startsWith("aarch64") ? "-DGGML_METAL=ON" : "-DGGML_METAL=OFF", "-DGGML_METAL_EMBED_LIBRARY=ON");
+    }
+    if (triple.includes("windows")) flags.push("-DCMAKE_POLICY_DEFAULT_CMP0091=NEW", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded");
+    execSync(`cmake -S "${src}" -B "${bdir}" ${flags.join(" ")}`, { stdio: "inherit" });
+    execSync(`cmake --build "${bdir}" --config Release --target whisper-cli -j 4`, { stdio: "inherit" });
+    const built = [path.join(bdir, "bin", "Release", "whisper-cli.exe"), path.join(bdir, "bin", "whisper-cli" + exe)].find((f) => fs.existsSync(f));
+    if (!built) throw new Error("whisper-cli yig'ilmadi");
+    fs.copyFileSync(built, target("whisper-cli"));
+    fs.chmodSync(target("whisper-cli"), 0o755);
+    const vad = path.join(src, "models", "for-tests-silero-v6.2.0-ggml.bin");
+    fs.copyFileSync(vad, path.join(res, "silero-vad.bin"));
+    fs.mkdirSync(wcache, { recursive: true });
+    fs.copyFileSync(built, path.join(wcache, "whisper-cli" + exe));
+    fs.copyFileSync(vad, path.join(wcache, "silero-vad.bin"));
+  }
+  if (!fs.existsSync(path.join(res, "silero-vad.bin"))) {
+    const vad = path.join(root, ".cache", "whisper.cpp-" + WHISPER_TAG, "models", "for-tests-silero-v6.2.0-ggml.bin");
+    if (fs.existsSync(vad)) fs.copyFileSync(vad, path.join(res, "silero-vad.bin"));
   }
   // MDX-Net vokal modeli (UVR Kim_Vocal_2)
   const model = path.join(res, "vocals.onnx");

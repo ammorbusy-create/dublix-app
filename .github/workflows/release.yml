@@ -90,6 +90,11 @@ jobs:
           workspaces: app/src-tauri
           key: ${{ matrix.target }}
 
+      - uses: actions/cache@v4
+        with:
+          path: app/.cache/whisper-bin
+          key: whisper-bin-v1.9.6-${{ matrix.target }}
+
       - name: Versiya
         run: |
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")

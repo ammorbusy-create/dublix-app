@@ -45,10 +45,12 @@
     ],
     "externalBin": [
       "binaries/ffmpeg",
-      "binaries/yt-dlp"
+      "binaries/yt-dlp",
+      "binaries/whisper-cli"
     ],
     "resources": {
-      "resources/": "resources/"
+      "resources/": "resources/",
+      "fonts/": "fonts/"
     },
     "category": "Video",
     "shortDescription": "Dublix \u2014 video dublyaj",

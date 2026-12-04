@@ -35,6 +35,85 @@ pub fn normalize(s: &str) -> String {
         .to_string()
 }
 
+/// Talaffuz kaliti: Whisper o'zbekchani ba'zan kirill/turk/ingliz yozuvida beradi — hammasi bitta lotin
+/// ko'rinishga keltiriladi (кирилл -> lotin, ş->sh, ç->ch, ğ->g, ı->i, kh->x, q->k, apostroflarsiz, takroriy harflar bitta).
+pub fn phonetic(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in normalize(s).chars() {
+        let r: &str = match c {
+            'а' => "a", 'б' => "b", 'в' => "v", 'г' => "g", 'ғ' => "g", 'д' => "d", 'е' | 'э' | 'є' => "e", 'ё' => "yo",
+            'ж' => "j", 'з' => "z", 'и' | 'і' | 'ы' | 'й' => "i", 'к' | 'қ' => "k", 'л' => "l", 'м' => "m",
+            'н' | 'ң' => "n", 'о' | 'ў' | 'ө' => "o", 'п' => "p", 'р' => "r", 'с' => "s", 'т' => "t", 'у' | 'ү' | 'ұ' => "u",
+            'ф' => "f", 'х' | 'ҳ' | 'һ' => "x", 'ц' => "ts", 'ч' => "ch", 'ш' | 'щ' => "sh", 'ъ' | 'ь' => "",
+            'ю' => "yu", 'я' => "ya", 'ş' => "sh", 'ç' => "ch", 'ğ' => "g", 'ı' => "i", 'ö' => "o", 'ü' => "u",
+            'ä' | 'ə' => "a", 'q' => "k", 'h' => "x", 'w' => "v", 'y' => "i", '\'' => "",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(r);
+    }
+    let out = out.replace('y', "i").replace("kx", "x").replace("sx", "sh").replace("cx", "ch");
+    let mut res = String::with_capacity(out.len());
+    for c in out.chars() {
+        if !res.ends_with(c) {
+            res.push(c);
+        }
+    }
+    res
+}
+
+/// Kesish chetlarini eng yaqin sukutga suradi (±200 ms, 10 ms bo'laklar). Faqat atrofdan ancha jim joy
+/// topilsa suriladi; gaplar tartibi va ustma-ust tushmasligi saqlanadi.
+pub fn snap_to_silence(cuts: &[Option<(i64, i64)>], pcm: &[f32], rate: u32) -> Vec<Option<(i64, i64)>> {
+    const WIN: i64 = 200;
+    const FRAME: i64 = 10;
+    let fl = (rate as i64 * FRAME / 1000).max(1) as usize;
+    let nfr = pcm.len() / fl;
+    if nfr == 0 {
+        return cuts.to_vec();
+    }
+    let rms: Vec<f32> = (0..nfr)
+        .map(|i| {
+            let s = &pcm[i * fl..(i + 1) * fl];
+            (s.iter().map(|x| x * x).sum::<f32>() / fl as f32).sqrt()
+        })
+        .collect();
+    let total = nfr as i64 * FRAME;
+    let snap = |t: i64, lo: i64, hi: i64| -> i64 {
+        let fr = |ms: i64| ((ms / FRAME).clamp(0, nfr as i64 - 1)) as usize;
+        let here = rms[fr(t)];
+        let (a, b) = ((t - WIN).max(lo).max(0), (t + WIN).min(hi).min(total));
+        if a >= b {
+            return t;
+        }
+        let mut best = (here, t);
+        let mut ms = a;
+        while ms < b {
+            let v = rms[fr(ms)];
+            if v < best.0 || (v == best.0 && (ms - t).abs() < (best.1 - t).abs()) {
+                best = (v, ms);
+            }
+            ms += FRAME;
+        }
+        // faqat ancha jimroq bo'lsa (yarmidan kam) yoki deyarli sukut bo'lsa
+        if best.0 < here * 0.5 && (best.1 - t).abs() > 0 { best.1 } else { t }
+    };
+    let mut out = cuts.to_vec();
+    let mut prev_end = 0i64;
+    for i in 0..out.len() {
+        if let Some((s, e)) = out[i] {
+            let next_start = out[i + 1..].iter().flatten().next().map(|x| x.0).unwrap_or(total);
+            let ns = snap(s, prev_end, e - 20).max(prev_end);
+            let ne = snap(e, ns + 20, next_start).max(ns + 1);
+            out[i] = Some((ns, ne));
+            prev_end = ne;
+        }
+    }
+    out
+}
+
 /// O'xshashlik 0..1 (Levenshtein masofasi asosida).
 pub fn similarity(a: &str, b: &str) -> f64 {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
@@ -108,7 +187,7 @@ fn align_sequences(a: &[String], b: &[String]) -> Vec<Option<usize>> {
 /// Har bir gap uchun audio ichidagi kesish oralig'i (ms). So'zlar umuman bo'lmasa — None.
 pub fn cut_points(words: &[Word], seg_texts: &[String], audio_ms: i64) -> Vec<Option<(i64, i64)>> {
     let n = seg_texts.len();
-    let words: Vec<&Word> = words.iter().filter(|w| !normalize(&w.text).is_empty()).collect();
+    let words: Vec<&Word> = words.iter().filter(|w| !phonetic(&w.text).is_empty()).collect();
     if words.is_empty() || n == 0 {
         return vec![None; n];
     }
@@ -117,14 +196,14 @@ pub fn cut_points(words: &[Word], seg_texts: &[String], audio_ms: i64) -> Vec<Op
     let mut owner: Vec<usize> = vec![];
     for (si, t) in seg_texts.iter().enumerate() {
         for w in t.split_whitespace() {
-            let nw = normalize(w);
+            let nw = phonetic(w);
             if !nw.is_empty() {
                 toks.push(nw);
                 owner.push(si);
             }
         }
     }
-    let scribe: Vec<String> = words.iter().map(|w| normalize(&w.text)).collect();
+    let scribe: Vec<String> = words.iter().map(|w| phonetic(&w.text)).collect();
     let map = align_sequences(&toks, &scribe);
 
     // har gap: birinchi/oxirgi moslashgan so'z; chetdagi topilmagan so'zlar eslab qolinadi
@@ -261,6 +340,30 @@ mod tests {
         assert_eq!(normalize("O‘zbekiston,"), "o'zbekiston");
         assert_eq!(normalize("G`ULOM!"), "g'ulom");
         assert_eq!(normalize("«Salom»"), "salom");
+    }
+
+    #[test]
+    fn phonetic_unifies_scripts() {
+        assert_eq!(phonetic("Ўзбекистон"), phonetic("O'zbekiston"));
+        assert_eq!(phonetic("qishloq"), phonetic("kishlok"));
+        assert_eq!(phonetic("şahar"), phonetic("shahar"));
+        assert_eq!(phonetic("Xurshid"), phonetic("Khurshid"));
+        assert_eq!(phonetic("yaxshi"), phonetic("яхши"));
+        assert_eq!(phonetic("g'alaba"), phonetic("ğalaba"));
+    }
+
+    #[test]
+    fn snap_moves_to_silence() {
+        // 1 s: 0-400 ms ovoz, 400-500 sukut, 500-1000 ovoz (rate 1000 Hz)
+        let pcm: Vec<f32> = (0..1000).map(|i| if (400..500).contains(&i) { 0.0 } else { 0.5 }).collect();
+        let out = snap_to_silence(&[Some((0, 380)), Some((520, 1000))], &pcm, 1000);
+        let (a, b) = (out[0].unwrap(), out[1].unwrap());
+        assert!((400..500).contains(&a.1), "{a:?}");
+        assert!((400..500).contains(&b.0), "{b:?}");
+        assert!(b.0 >= a.1);
+        // sukut yo'q -> o'zgarmaydi
+        let flat = vec![0.5f32; 1000];
+        assert_eq!(snap_to_silence(&[Some((100, 300))], &flat, 1000), vec![Some((100, 300))]);
         assert!(similarity("sug'orasan", "sugorasan") >= 0.6);
         assert!(similarity("salom", "xayr") < 0.6);
     }
