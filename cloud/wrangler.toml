@@ -1,0 +1,20 @@
+name = "dublix-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+TG_API = "https://api.telegram.org"
+PUBLIC_URL = "https://dublix-api.dublix.workers.dev"
+# ADMIN_IDS, BOT_TOKEN, WEBHOOK_SECRET, CARD_NUMBER, CARD_OWNER, SUPPORT_CONTACT — sirlar (wrangler secret put / dashboard)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dublix"
+database_id = "ec4c3772-cff2-4c7b-bc10-340e5f5199a7"
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true

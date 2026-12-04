@@ -1,0 +1,7 @@
+{
+  "name": "dublix-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev --local --test-scheduled", "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4" }
+}
