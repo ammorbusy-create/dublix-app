@@ -1,4 +1,4 @@
-// server/bot.py va config.py dan avtomatik ko'chirilgan matnlar va tariflar
+// server/bot.py dan olingan; tariflar: bitta turdagi obuna (kunlik/haftalik/oylik/3 oylik)
 export default {
  "T": {
   "uz": {
@@ -22,7 +22,7 @@ export default {
    "reg_fail": "❌ Akkaunt ochib bo'lmadi (username band bo'lib qolgan bo'lishi mumkin). Qaytadan urinib ko'ring.",
    "reg_ok": "✅ Akkaunt ochildi!\n\nUsername: <b>{u}</b>\nParol xavfsizlik uchun chatdan o'chirildi, uni eslab qoling.\n\nEndi <b>💎 Obuna sotib olish</b> bo'limiga o'ting.",
    "need_account": "Avval akkaunt oching: <b>🆕 Akkaunt ochish</b>",
-   "choose_plan": "💎 <b>Tarifni tanlang</b>\n\n<b>Oddiy</b> — 1-rejim (avtomatik dublyaj) va 2-rejim (qo'lda tarjima/ovoz).\n<b>PRO</b> — hamma rejimlar + 3-rejim: <b>har bir gapiruvchi o'z ovozida</b>.\n\nHamma tariflarda VIP dublyaj bor.",
+   "choose_plan": "💎 <b>Tarifni tanlang</b>\n\nHamma tariflarda barcha rejimlar bor.",
    "pay": "💎 <b>{plan}</b> — <b>{price}</b>\n\nQuyidagi kartaga pul o'tkazing:\n<code>{card}</code>\n{owner}\n\nTo'lovdan keyin <b>chek skrinshotini shu yerga yuboring</b> 📸\nHisobingiz 5 soat ichida faollashtiriladi.\n\nBekor qilish: /cancel",
    "send_photo": "Iltimos, chek <b>skrinshotini (rasm)</b> yuboring yoki /cancel.",
    "error_restart": "Xatolik. Qaytadan boshlang.",
@@ -31,15 +31,15 @@ export default {
    "rejected": "❌ To'lovingiz tasdiqlanmadi (pul tushmagan).\nQayta chek yuborish uchun «💎 Obuna sotib olish» ni bosing yoki {support} ga yozing.",
    "no_account": "Sizda akkaunt yo'q. <b>🆕 Akkaunt ochish</b> ni bosing.",
    "me": "👤 Username: <b>{u}</b>\nObuna: {sub}\n💻 Kompyuter: {pc}\n\nKompyuterni almashtirsangiz, {support} ga yozing.",
-   "sub_pro": "⭐ PRO, <b>{until}</b> gacha",
-   "sub_basic": "✅ Oddiy, <b>{until}</b> gacha",
+   "sub_pro": "✅ Faol, <b>{until}</b> gacha",
+   "sub_basic": "✅ Faol, <b>{until}</b> gacha",
    "sub_none": "❌ yo'q",
    "pc_bound": "✅ bog'langan",
    "pc_free": "hali bog'lanmagan (birinchi kirgan kompyuterga bog'lanadi)",
    "help": "1️⃣ Akkaunt oching\n2️⃣ Obuna sotib oling va chek yuboring\n3️⃣ Ilovaga username va parol bilan kiring\n4️⃣ Ilova sozlamalarida Replicate kalitini ulang\n\nSavol bo'lsa: {support}",
    "cancelled": "Bekor qilindi.",
    "lang_set": "✅ Til: O'zbekcha",
-   "gift": "🎁 Hisobingizga {days} kun {tier} obuna qo'shildi.\nAmal qilish: <b>{until}</b>",
+   "gift": "🎁 Hisobingizga {days} kun obuna qo'shildi.\nAmal qilish: <b>{until}</b>",
    "device_reset": "🔄 Akkauntingiz kompyuterdan uzildi. Endi yangi kompyuterda kirishingiz mumkin."
   },
   "ru": {
@@ -63,7 +63,7 @@ export default {
    "reg_fail": "❌ Не удалось создать аккаунт (возможно, логин уже заняли). Попробуйте снова.",
    "reg_ok": "✅ Аккаунт создан!\n\nЛогин: <b>{u}</b>\nПароль удалён из чата ради безопасности — запомните его.\n\nТеперь откройте раздел <b>💎 Купить подписку</b>.",
    "need_account": "Сначала создайте аккаунт: <b>🆕 Создать аккаунт</b>",
-   "choose_plan": "💎 <b>Выберите тариф</b>\n\n<b>Обычный</b> — режим 1 (автоматический дубляж) и режим 2 (ручной перевод/озвучка).\n<b>PRO</b> — все режимы + режим 3: <b>каждый говорящий своим голосом</b>.\n\nВо всех тарифах есть VIP-дубляж.",
+   "choose_plan": "💎 <b>Выберите тариф</b>\n\nВо всех тарифах доступны все режимы.",
    "pay": "💎 <b>{plan}</b> — <b>{price}</b>\n\nПереведите деньги на карту:\n<code>{card}</code>\n{owner}\n\nПосле оплаты <b>отправьте сюда скриншот чека</b> 📸\nАккаунт будет активирован в течение 5 часов.\n\nОтмена: /cancel",
    "send_photo": "Пожалуйста, отправьте <b>скриншот (фото)</b> чека или /cancel.",
    "error_restart": "Ошибка. Начните заново.",
@@ -72,15 +72,15 @@ export default {
    "rejected": "❌ Оплата не подтверждена (деньги не поступили).\nЧтобы отправить чек снова, нажмите «💎 Купить подписку» или напишите {support}.",
    "no_account": "У вас нет аккаунта. Нажмите <b>🆕 Создать аккаунт</b>.",
    "me": "👤 Логин: <b>{u}</b>\nПодписка: {sub}\n💻 Компьютер: {pc}\n\nЕсли смените компьютер, напишите {support}.",
-   "sub_pro": "⭐ PRO, до <b>{until}</b>",
-   "sub_basic": "✅ Обычная, до <b>{until}</b>",
+   "sub_pro": "✅ Активна до <b>{until}</b>",
+   "sub_basic": "✅ Активна до <b>{until}</b>",
    "sub_none": "❌ нет",
    "pc_bound": "✅ привязан",
    "pc_free": "ещё не привязан (привяжется к первому компьютеру, с которого войдёте)",
    "help": "1️⃣ Создайте аккаунт\n2️⃣ Купите подписку и отправьте чек\n3️⃣ Войдите в приложение с логином и паролем\n4️⃣ В настройках приложения подключите ключ Replicate\n\nВопросы: {support}",
    "cancelled": "Отменено.",
    "lang_set": "✅ Язык: Русский",
-   "gift": "🎁 Вам добавлено {days} дн. подписки {tier}.\nДействует до: <b>{until}</b>",
+   "gift": "🎁 Вам добавлено {days} дн. подписки.\nДействует до: <b>{until}</b>",
    "device_reset": "🔄 Аккаунт отвязан от компьютера. Теперь можно войти на новом компьютере."
   }
  },
@@ -101,25 +101,21 @@ export default {
    "📢 Yangiliklar kanali havolasi",
    "Kanal havolasini yozing (https://t.me/... ko'rinishida):"
   ],
+  "price_day": [
+   "💰 1 kunlik",
+   "Narxni so'mda yozing (faqat raqam, masalan 50000):"
+  ],
   "price_week": [
-   "💰 Oddiy · 1 haftalik",
-   "Narxni so'mda yozing (faqat raqam, masalan 20000):"
+   "💰 1 haftalik",
+   "Narxni so'mda yozing (faqat raqam, masalan 50000):"
   ],
   "price_month": [
-   "💰 Oddiy · 1 oylik",
+   "💰 1 oylik",
    "Narxni so'mda yozing (faqat raqam, masalan 50000):"
   ],
   "price_quarter": [
-   "💰 Oddiy · 3 oylik",
-   "Narxni so'mda yozing (faqat raqam, masalan 100000):"
-  ],
-  "price_pro_week": [
-   "⭐ PRO · 1 haftalik",
+   "💰 3 oylik",
    "Narxni so'mda yozing (faqat raqam, masalan 50000):"
-  ],
-  "price_pro_month": [
-   "⭐ PRO · 1 oylik",
-   "Narxni so'mda yozing (faqat raqam, masalan 200000):"
   ],
   "max_devices": [
    "💻 Kompyuterlar soni (1 akkaunt)",
@@ -127,10 +123,19 @@ export default {
   ]
  },
  "PLANS": {
+  "day": {
+   "days": 1,
+   "price": 10000,
+   "tier": "pro",
+   "title": {
+    "uz": "1 kunlik",
+    "ru": "1 день"
+   }
+  },
   "week": {
    "days": 7,
    "price": 20000,
-   "tier": "basic",
+   "tier": "pro",
    "title": {
     "uz": "1 haftalik",
     "ru": "1 неделя"
@@ -139,7 +144,7 @@ export default {
   "month": {
    "days": 30,
    "price": 50000,
-   "tier": "basic",
+   "tier": "pro",
    "title": {
     "uz": "1 oylik",
     "ru": "1 месяц"
@@ -148,28 +153,10 @@ export default {
   "quarter": {
    "days": 90,
    "price": 100000,
-   "tier": "basic",
+   "tier": "pro",
    "title": {
     "uz": "3 oylik",
     "ru": "3 месяца"
-   }
-  },
-  "pro_week": {
-   "days": 7,
-   "price": 50000,
-   "tier": "pro",
-   "title": {
-    "uz": "PRO · 1 haftalik",
-    "ru": "PRO · 1 неделя"
-   }
-  },
-  "pro_month": {
-   "days": 30,
-   "price": 200000,
-   "tier": "pro",
-   "title": {
-    "uz": "PRO · 1 oylik",
-    "ru": "PRO · 1 месяц"
    }
   }
  },

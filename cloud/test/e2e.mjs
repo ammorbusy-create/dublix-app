@@ -86,9 +86,9 @@ try {
   step("to'lov");
   const d = (await import("../src/data.js")).default;
   r = await upd(42, d.T.uz.btn_buy);
-  assert.ok(r.some((m) => m.reply_markup?.inline_keyboard?.length === 5));
-  r = await cb(42, "plan:pro_week");
-  assert.match(texts(r), /50 000/);
+  assert.ok(r.some((m) => m.reply_markup?.inline_keyboard?.length === 4));
+  r = await cb(42, "plan:week");
+  assert.match(texts(r), /20 000/);
   r = await upd(42, "", { photo: [{ file_id: "small" }, { file_id: "big" }] });
   const toAdmin = r.find((m) => m.method === "sendPhoto");
   assert.equal(toAdmin.chat_id, 1000); assert.equal(toAdmin.photo, "big");
@@ -108,7 +108,7 @@ try {
   r = await upd(1000, "25 000");
   assert.match(texts(r), /25 000/);
   r = await upd(1000, "/grant testuser 3");
-  assert.match(texts(r), /oddiy obuna/);
+  assert.match(texts(r), /obuna .* gacha/);
   r = await upd(1000, "/reset_device testuser");
   assert.ok(r.some((m) => m.chat_id === 42));
   j = await (await api("/api/check", {}, { authorization: "Bearer " + token, "x-device-id": "D".repeat(32) })).json();
@@ -116,7 +116,7 @@ try {
   res = await api("/api/login", { username: "testuser", password: "secret123", device_id: "E".repeat(32) });
   assert.equal(res.status, 200);
   r = await upd(1000, "/user testuser");
-  assert.match(texts(r), /PRO/);
+  assert.match(texts(r), /gacha/);
   r = await upd(42, "/grant testuser 3"); // oddiy foydalanuvchi
   assert.doesNotMatch(texts(r), /obuna .* gacha/);
 

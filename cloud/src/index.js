@@ -259,10 +259,10 @@ class Bot {
       if (cmd === "/grant" && (args.length === 2 || args.length === 3) && /^\d+$/.test(args[1])) {
         const u = await this.db.userByName(args[0]);
         if (!u) return this.say(chat, "Bunday username topilmadi.");
-        const tier = args.length === 3 && args[2].toLowerCase() === "pro" ? "pro" : "basic";
+        const tier = "pro"; // bitta turdagi obuna
         const until = await this.db.extend(u.id, null, Number(args[1]), tier);
-        await this.say(u.tg_id, await this.t(u.tg_id, "gift", { days: args[1], tier: tier === "pro" ? "PRO" : "", until: fmtDt(until) }));
-        return this.say(chat, `✅ ${u.username}: ${tier === "pro" ? "PRO" : "oddiy"} obuna ${fmtDt(until)} gacha.`);
+        await this.say(u.tg_id, await this.t(u.tg_id, "gift", { days: args[1], until: fmtDt(until) }));
+        return this.say(chat, `✅ ${u.username}: obuna ${fmtDt(until)} gacha.`);
       }
       if (cmd === "/reset_device" && args.length === 1) {
         const u = await this.db.userByName(args[0]);
@@ -279,7 +279,7 @@ class Bot {
         const u = await this.db.userByName(args[0]);
         if (!u) return this.say(chat, "Topilmadi.");
         const tier = this.db.tier(u);
-        return this.say(chat, `<b>${u.username}</b> (tg: ${u.tg_id})\nObuna: ${tier === "pro" ? "PRO, " + fmtDt(u.pro_until) : tier ? fmtDt(u.sub_until) : "yo‘q"}\n` +
+        return this.say(chat, `<b>${u.username}</b> (tg: ${u.tg_id})\nObuna: ${tier ? fmtDt(Math.max(u.pro_until, u.sub_until)) + " gacha" : "yo‘q"}\n` +
           `Blok: ${u.banned ? "ha" : "yo‘q"}\nKompyuter: ${await this.db.deviceCount(u.id)}/${await this.db.maxDevices()}`);
       }
       if (cmd === "/broadcast_status") return this.bcStatus(chat);
@@ -442,8 +442,8 @@ class Bot {
     const db = this.db, s = await db.stats();
     const lines = ["⚙️ <b>Admin panel</b>\n", "Hozirgi sozlamalar:", `💳 Karta: <code>${await db.cardNumber()}</code>`, `👤 Egasi: ${await db.cardOwner()}`,
       `📞 Aloqa: ${await db.support()}`, `📢 Kanal: ${await db.channel()}`, `💻 1 akkaunt = ${await db.maxDevices()} ta kompyuter`];
-    for (const k of Object.keys(PLANS)) lines.push(`${PLANS[k].tier === "pro" ? "⭐" : "💰"} ${planTitle(k)}: ${money(await db.price(k))}`);
-    lines.push(`\n📊 Bot obunachilari: ${s.botUsers} · Akkauntlar: ${s.users}\nFaol obuna: ${s.active} (shundan PRO: ${s.pro})\nKutilayotgan cheklar: ${s.pending} · Tushum: ${money(s.income)}`);
+    for (const k of Object.keys(PLANS)) lines.push(`💰 ${planTitle(k)}: ${money(await db.price(k))}`);
+    lines.push(`\n📊 Bot obunachilari: ${s.botUsers} · Akkauntlar: ${s.users}\nFaol obuna: ${s.active}\nKutilayotgan cheklar: ${s.pending} · Tushum: ${money(s.income)}`);
     lines.push("\nO'zgartirish uchun tugmani bosing 👇");
     return lines.join("\n");
   }
