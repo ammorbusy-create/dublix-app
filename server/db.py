@@ -1,4 +1,6 @@
+import base64
 import hashlib
+import hmac
 import secrets
 import sqlite3
 import time
@@ -166,7 +168,15 @@ def create_user(tg_id, tg_username, username, password):
 
 
 def verify_password(user, password):
-    return check_password_hash(user["pw_hash"], password)
+    stored = str(user["pw_hash"])
+    if stored.startswith("pbkdf2_sha256$"):  # Cloudflare davrida o'rnatilgan parollar
+        try:
+            _, it, salt, h = stored.split("$")
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode(), base64.b64decode(salt), int(it))
+            return hmac.compare_digest(base64.b64encode(dk).decode(), h)
+        except Exception:
+            return False
+    return check_password_hash(stored, password)
 
 
 def set_banned(username, banned):
@@ -176,8 +186,8 @@ def set_banned(username, banned):
 
 def _extend(c, user_id, plan_key=None, days=None, tier=None):
     """Obunani uzaytiradi (tranzaksiya ichida). Pro — hamma rejimlar, shuning uchun oddiy muddat ham kamida shu qadar uzayadi."""
-    days = days if days is not None else config.PLANS[plan_key]["days"]
-    tier = tier or (config.PLANS[plan_key]["tier"] if plan_key else "basic")
+    days = days if days is not None else config.plan(plan_key)["days"]
+    tier = tier or (config.plan(plan_key)["tier"] if plan_key else "basic")
     row = c.execute("SELECT sub_until, pro_until FROM users WHERE id=?", (user_id,)).fetchone()
     if tier == "pro":
         pro = max(row["pro_until"], now()) + days * 86400
@@ -297,6 +307,23 @@ def create_payment(user_id, plan_key, file_id):
         return cur.lastrowid
 
 
+def trial_used(user_id):
+    with conn() as c:
+        return c.execute("SELECT 1 FROM payments WHERE user_id=? AND plan='trial' AND status IN ('pending','approved')",
+                         (user_id,)).fetchone() is not None
+
+
+def create_trial(user_id):
+    with conn() as c:
+        return c.execute("INSERT INTO payments(user_id,plan,amount,photo_file_id,created_at) VALUES(?,?,?,?,?)",
+                         (user_id, "trial", 0, None, now())).lastrowid
+
+
+def users_count():
+    with conn() as c:
+        return c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+
+
 def get_payment(pid):
     with conn() as c:
         return c.execute("SELECT * FROM payments WHERE id=?", (pid,)).fetchone()
@@ -320,7 +347,7 @@ def decide_payment(pid, approve, admin_id):
 def pending_payments():
     with conn() as c:
         return c.execute(
-            "SELECT p.*, u.username FROM payments p JOIN users u ON u.id=p.user_id "
+            "SELECT p.*, u.username, u.tg_username FROM payments p JOIN users u ON u.id=p.user_id "
             "WHERE p.status='pending' ORDER BY p.id"
         ).fetchall()
 

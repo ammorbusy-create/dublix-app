@@ -29,20 +29,26 @@ DB_PATH = os.environ.get("DB_PATH", str(Path(__file__).with_name("dublix.db")))
 CARD_NUMBER = os.environ.get("CARD_NUMBER", "0000 0000 0000 0000")
 CARD_OWNER = os.environ.get("CARD_OWNER", "ISM FAMILIYA")
 SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "@admin")
+RELAY_KEY = os.environ.get("RELAY_KEY", "")                # zaxira manzil (Cloudflare) kaliti
 MAX_DEVICES = int(os.environ.get("MAX_DEVICES", "1"))      # bitta akkaunt nechta kompyuterga bog'lanadi
 TZ_OFFSET_HOURS = 5                                         # Toshkent
 
 CHANNEL_URL = os.environ.get("CHANNEL_URL", "https://t.me/+ZQJXvVtell8xNTQ6")
 
-# tier: "basic" — 1 va 2-rejim; "pro" — hamma rejimlar (3-rejim: har bir speaker o'z ovozida)
+# Bitta turdagi obuna: hamma tariflar barcha rejimlarni ochadi (tier "pro")
 PLANS = {
-    "week":      {"days": 7,  "price": 20_000,  "tier": "basic", "title": {"uz": "1 haftalik", "ru": "1 неделя"}},
-    "month":     {"days": 30, "price": 50_000,  "tier": "basic", "title": {"uz": "1 oylik", "ru": "1 месяц"}},
-    "quarter":   {"days": 90, "price": 100_000, "tier": "basic", "title": {"uz": "3 oylik", "ru": "3 месяца"}},
-    "pro_week":  {"days": 7,  "price": 50_000,  "tier": "pro",   "title": {"uz": "PRO · 1 haftalik", "ru": "PRO · 1 неделя"}},
-    "pro_month": {"days": 30, "price": 200_000, "tier": "pro",   "title": {"uz": "PRO · 1 oylik", "ru": "PRO · 1 месяц"}},
+    "day":     {"days": 1,  "price": 10_000,  "tier": "pro", "title": {"uz": "1 kunlik", "ru": "1 день"}},
+    "week":    {"days": 7,  "price": 20_000,  "tier": "pro", "title": {"uz": "1 haftalik", "ru": "1 неделя"}},
+    "month":   {"days": 30, "price": 50_000,  "tier": "pro", "title": {"uz": "1 oylik", "ru": "1 месяц"}},
+    "quarter": {"days": 90, "price": 100_000, "tier": "pro", "title": {"uz": "3 oylik", "ru": "3 месяца"}},
 }
+# Bepul sinov: admin tasdiqlaydi, har akkauntga 1 marta
+TRIAL = {"days": 1, "price": 0, "tier": "pro", "title": {"uz": "🎁 Bepul sinov (1 kun)", "ru": "🎁 Бесплатный тест (1 день)"}}
+
+
+def plan(key):
+    return TRIAL if key == "trial" else PLANS[key]
 
 
 def plan_title(key, lang="uz"):
-    return PLANS[key]["title"].get(lang) or PLANS[key]["title"]["uz"]
+    return plan(key)["title"].get(lang) or plan(key)["title"]["uz"]

@@ -29,7 +29,7 @@ T = {
         "reg_fail": "❌ Akkaunt ochib bo'lmadi (username band bo'lib qolgan bo'lishi mumkin). Qaytadan urinib ko'ring.",
         "reg_ok": "✅ Akkaunt ochildi!\n\nUsername: <b>{u}</b>\nParol xavfsizlik uchun chatdan o'chirildi, uni eslab qoling.\n\nEndi <b>💎 Obuna sotib olish</b> bo'limiga o'ting.",
         "need_account": "Avval akkaunt oching: <b>🆕 Akkaunt ochish</b>",
-        "choose_plan": "💎 <b>Tarifni tanlang</b>\n\n<b>Oddiy</b> — 1-rejim (avtomatik dublyaj) va 2-rejim (qo'lda tarjima/ovoz).\n<b>PRO</b> — hamma rejimlar + 3-rejim: <b>har bir gapiruvchi o'z ovozida</b>.\n\nHamma tariflarda VIP dublyaj bor.",
+        "choose_plan": "💎 <b>Tarifni tanlang</b>\n\nHamma tariflarda barcha rejimlar bor.",
         "pay": "💎 <b>{plan}</b> — <b>{price}</b>\n\nQuyidagi kartaga pul o'tkazing:\n<code>{card}</code>\n{owner}\n\nTo'lovdan keyin <b>chek skrinshotini shu yerga yuboring</b> 📸\nHisobingiz 5 soat ichida faollashtiriladi.\n\nBekor qilish: /cancel",
         "send_photo": "Iltimos, chek <b>skrinshotini (rasm)</b> yuboring yoki /cancel.",
         "error_restart": "Xatolik. Qaytadan boshlang.",
@@ -38,12 +38,12 @@ T = {
         "rejected": "❌ To'lovingiz tasdiqlanmadi (pul tushmagan).\nQayta chek yuborish uchun «💎 Obuna sotib olish» ni bosing yoki {support} ga yozing.",
         "no_account": "Sizda akkaunt yo'q. <b>🆕 Akkaunt ochish</b> ni bosing.",
         "me": "👤 Username: <b>{u}</b>\nObuna: {sub}\n💻 Kompyuter: {pc}\n\nKompyuterni almashtirsangiz, {support} ga yozing.",
-        "sub_pro": "⭐ PRO, <b>{until}</b> gacha", "sub_basic": "✅ Oddiy, <b>{until}</b> gacha", "sub_none": "❌ yo'q",
+        "sub_pro": "✅ Faol, <b>{until}</b> gacha", "sub_basic": "✅ Faol, <b>{until}</b> gacha", "sub_none": "❌ yo'q",
         "pc_bound": "✅ bog'langan", "pc_free": "hali bog'lanmagan (birinchi kirgan kompyuterga bog'lanadi)",
         "help": "1️⃣ Akkaunt oching\n2️⃣ Obuna sotib oling va chek yuboring\n3️⃣ Ilovaga username va parol bilan kiring\n4️⃣ Ilova sozlamalarida Replicate kalitini ulang\n\nSavol bo'lsa: {support}",
         "cancelled": "Bekor qilindi.",
         "lang_set": "✅ Til: O'zbekcha",
-        "gift": "🎁 Hisobingizga {days} kun {tier} obuna qo'shildi.\nAmal qilish: <b>{until}</b>",
+        "gift": "🎁 Hisobingizga {days} kun obuna qo'shildi.\nAmal qilish: <b>{until}</b>",
         "device_reset": "🔄 Akkauntingiz kompyuterdan uzildi. Endi yangi kompyuterda kirishingiz mumkin.",
     },
     "ru": {
@@ -63,7 +63,7 @@ T = {
         "reg_fail": "❌ Не удалось создать аккаунт (возможно, логин уже заняли). Попробуйте снова.",
         "reg_ok": "✅ Аккаунт создан!\n\nЛогин: <b>{u}</b>\nПароль удалён из чата ради безопасности — запомните его.\n\nТеперь откройте раздел <b>💎 Купить подписку</b>.",
         "need_account": "Сначала создайте аккаунт: <b>🆕 Создать аккаунт</b>",
-        "choose_plan": "💎 <b>Выберите тариф</b>\n\n<b>Обычный</b> — режим 1 (автоматический дубляж) и режим 2 (ручной перевод/озвучка).\n<b>PRO</b> — все режимы + режим 3: <b>каждый говорящий своим голосом</b>.\n\nВо всех тарифах есть VIP-дубляж.",
+        "choose_plan": "💎 <b>Выберите тариф</b>\n\nВо всех тарифах доступны все режимы.",
         "pay": "💎 <b>{plan}</b> — <b>{price}</b>\n\nПереведите деньги на карту:\n<code>{card}</code>\n{owner}\n\nПосле оплаты <b>отправьте сюда скриншот чека</b> 📸\nАккаунт будет активирован в течение 5 часов.\n\nОтмена: /cancel",
         "send_photo": "Пожалуйста, отправьте <b>скриншот (фото)</b> чека или /cancel.",
         "error_restart": "Ошибка. Начните заново.",
@@ -72,12 +72,12 @@ T = {
         "rejected": "❌ Оплата не подтверждена (деньги не поступили).\nЧтобы отправить чек снова, нажмите «💎 Купить подписку» или напишите {support}.",
         "no_account": "У вас нет аккаунта. Нажмите <b>🆕 Создать аккаунт</b>.",
         "me": "👤 Логин: <b>{u}</b>\nПодписка: {sub}\n💻 Компьютер: {pc}\n\nЕсли смените компьютер, напишите {support}.",
-        "sub_pro": "⭐ PRO, до <b>{until}</b>", "sub_basic": "✅ Обычная, до <b>{until}</b>", "sub_none": "❌ нет",
+        "sub_pro": "✅ Активна до <b>{until}</b>", "sub_basic": "✅ Активна до <b>{until}</b>", "sub_none": "❌ нет",
         "pc_bound": "✅ привязан", "pc_free": "ещё не привязан (привяжется к первому компьютеру, с которого войдёте)",
         "help": "1️⃣ Создайте аккаунт\n2️⃣ Купите подписку и отправьте чек\n3️⃣ Войдите в приложение с логином и паролем\n4️⃣ В настройках приложения подключите ключ Replicate\n\nВопросы: {support}",
         "cancelled": "Отменено.",
         "lang_set": "✅ Язык: Русский",
-        "gift": "🎁 Вам добавлено {days} дн. подписки {tier}.\nДействует до: <b>{until}</b>",
+        "gift": "🎁 Вам добавлено {days} дн. подписки.\nДействует до: <b>{until}</b>",
         "device_reset": "🔄 Аккаунт отвязан от компьютера. Теперь можно войти на новом компьютере.",
     },
 }
@@ -95,16 +95,23 @@ ADMIN_FIELDS = {
     "card_owner": ("👤 Karta egasi", "Karta egasining ism-familiyasini yozing:"),
     "support": ("📞 Aloqa (telefon yoki @username)", "Foydalanuvchilar bog'lanadigan telefon raqam yoki @username yozing:"),
     "channel": ("📢 Yangiliklar kanali havolasi", "Kanal havolasini yozing (https://t.me/... ko'rinishida):"),
-    "price_week": ("💰 Oddiy · 1 haftalik", "Narxni so'mda yozing (faqat raqam, masalan 20000):"),
-    "price_month": ("💰 Oddiy · 1 oylik", "Narxni so'mda yozing (faqat raqam, masalan 50000):"),
-    "price_quarter": ("💰 Oddiy · 3 oylik", "Narxni so'mda yozing (faqat raqam, masalan 100000):"),
-    "price_pro_week": ("⭐ PRO · 1 haftalik", "Narxni so'mda yozing (faqat raqam, masalan 50000):"),
-    "price_pro_month": ("⭐ PRO · 1 oylik", "Narxni so'mda yozing (faqat raqam, masalan 200000):"),
+    "price_day": ("💰 1 kunlik", "Narxni so'mda yozing (faqat raqam, masalan 10000):"),
+    "price_week": ("💰 1 haftalik", "Narxni so'mda yozing (faqat raqam, masalan 20000):"),
+    "price_month": ("💰 1 oylik", "Narxni so'mda yozing (faqat raqam, masalan 50000):"),
+    "price_quarter": ("💰 3 oylik", "Narxni so'mda yozing (faqat raqam, masalan 100000):"),
     "max_devices": ("💻 Kompyuterlar soni (1 akkaunt)", "Bitta akkaunt nechta kompyuterda ishlay olsin? Raqam yozing (masalan 1):"),
 }
 
 
 _TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
+
+
+TRIAL_TXT = {
+    "uz": {"sent": "🎁 So'rovingiz adminga yuborildi. Tasdiqlansa, 1 kunlik bepul sinov ochiladi.",
+           "used": "Bepul sinov har akkauntga faqat bir marta beriladi."},
+    "ru": {"sent": "🎁 Запрос отправлен администратору. После подтверждения откроется бесплатный тест на 1 день.",
+           "used": "Бесплатный тест даётся только один раз на аккаунт."},
+}
 
 
 def redact(text):
@@ -171,6 +178,7 @@ def lang_kb():
 def plans_kb(lang):
     rows = [[{"text": f"{config.plan_title(k, lang)} — {money(db.plan_price(k), lang)}", "callback_data": f"plan:{k}"}]
             for k in config.PLANS]
+    rows.append([{"text": config.TRIAL["title"].get(lang) or config.TRIAL["title"]["uz"], "callback_data": "trial"}])
     return {"inline_keyboard": rows}
 
 
@@ -182,9 +190,9 @@ def admin_text():
     lines.append(f"📢 Kanal: {channel_url()}")
     lines.append(f"💻 1 akkaunt = {db.max_devices()} ta kompyuter")
     for k in config.PLANS:
-        lines.append(f"{'⭐' if config.PLANS[k]['tier'] == 'pro' else '💰'} {config.plan_title(k)}: {money(db.plan_price(k))}")
+        lines.append(f"💰 {config.plan_title(k)}: {money(db.plan_price(k))}")
     u, a, inc, pend = db.stats()
-    lines.append(f"\n📊 Bot obunachilari: {db.bot_users_count()} · Akkauntlar: {u}\nFaol obuna: {a} (shundan PRO: {db.pro_count()})\n"
+    lines.append(f"\n📊 Bot obunachilari: {db.bot_users_count()} · Akkauntlar: {u}\nFaol obuna: {a}\n"
                  f"Kutilayotgan cheklar: {pend} · Tushum: {money(inc)}")
     lines.append("\nO'zgartirish uchun tugmani bosing 👇")
     return "\n".join(lines)
@@ -314,10 +322,9 @@ class Bot:
                 u = db.get_user_by_name(args[0])
                 if not u:
                     return self.say(chat, "Bunday username topilmadi.")
-                tier = "pro" if len(args) == 3 and args[2].lower() == "pro" else "basic"
-                until = db.extend_subscription(u["id"], None, int(args[1]), tier)
-                self.say(u["tg_id"], self.t(u["tg_id"], "gift", days=args[1], tier="PRO" if tier == "pro" else "", until=fmt_dt(until)))
-                return self.say(chat, f"✅ {u['username']}: {'PRO' if tier == 'pro' else 'oddiy'} obuna {fmt_dt(until)} gacha.")
+                until = db.extend_subscription(u["id"], None, int(args[1]), "pro")  # bitta turdagi obuna
+                self.say(u["tg_id"], self.t(u["tg_id"], "gift", days=args[1], until=fmt_dt(until)))
+                return self.say(chat, f"✅ {u['username']}: obuna {fmt_dt(until)} gacha.")
             if cmd == "/reset_device" and len(args) == 1:
                 u = db.get_user_by_name(args[0])
                 if not u:
@@ -336,7 +343,7 @@ class Bot:
                 return self.say(
                     chat,
                     f"<b>{u['username']}</b> (tg: {u['tg_id']})\n"
-                    f"Obuna: {('PRO, ' + fmt_dt(u['pro_until'])) if tier == 'pro' else (fmt_dt(u['sub_until']) if tier else 'yo‘q')}\n"
+                    f"Obuna: {(fmt_dt(max(u['pro_until'], u['sub_until'])) + ' gacha') if tier else 'yo‘q'}\n"
                     f"Blok: {'ha' if u['banned'] else 'yo‘q'}\nKompyuter: {db.device_count(u['id'])}/{db.max_devices()}",
                 )
             if cmd == "/broadcast_status":
@@ -418,6 +425,9 @@ class Bot:
             self.say(chat, self.t(uid, "lang_set"))
             return self.welcome(chat)
 
+        if data == "trial":
+            return self.trial_request(uid, chat)
+
         if data.startswith("plan:"):
             key = data[5:]
             user = db.get_user_by_tg(uid)
@@ -476,18 +486,39 @@ class Bot:
             with db.conn() as c:
                 u = c.execute("SELECT * FROM users WHERE id=?", (p["user_id"],)).fetchone()
             mark = "✅ TASDIQLANDI" if approve else "❌ RAD ETILDI"
-            self.tg.call(
-                "editMessageCaption",
-                chat_id=chat,
-                message_id=cb["message"]["message_id"],
-                caption=f"{mark}\n#{p['id']} · {u['username']} · {config.plan_title(p['plan'])} · {money(p['amount'])}",
-            )
+            verdict = f"{mark}\n#{p['id']} · {u['username']} · {config.plan_title(p['plan'])} · {money(p['amount'])}"
+            if p["plan"] == "trial":
+                self.tg.call("editMessageText", chat_id=chat, message_id=cb["message"]["message_id"], text=verdict)
+            else:
+                self.tg.call("editMessageCaption", chat_id=chat, message_id=cb["message"]["message_id"], caption=verdict)
             lang = self.lang(u["tg_id"])
             if approve:
                 self.say(u["tg_id"], self.t(u["tg_id"], "approved", plan=config.plan_title(p["plan"], lang), until=fmt_dt(until)), "menu")
                 self.say(u["tg_id"], self.t(u["tg_id"], "channel_line"), channel_kb(lang))
             else:
                 self.say(u["tg_id"], self.t(u["tg_id"], "rejected", support=db.support_contact()), "menu")
+
+    # ---------- bepul sinov (admin tasdiqlaydi — ko'p akkaunt ochib suiiste'mol qilinmasin) ----------
+    def trial_request(self, uid, chat):
+        user = db.get_user_by_tg(uid)
+        if not user:
+            return self.say(chat, self.t(uid, "need_account"), "menu")
+        tx = TRIAL_TXT[self.lang(uid)]
+        if db.trial_used(user["id"]):
+            return self.say(chat, tx["used"])
+        pid = db.create_trial(user["id"])
+        for admin in self.all_admins():
+            self.trial_to_admin(admin, pid, user["username"], user["tg_username"])
+        return self.say(chat, tx["sent"], "menu")
+
+    def trial_to_admin(self, chat, pid, username, tg_username):
+        self.tg.call(
+            "sendMessage", chat_id=chat, parse_mode="HTML",
+            text=f"🎁 Bepul sinov so'rovi #{pid}\nUser: <b>{username}</b> (@{tg_username or '-'})\n"
+                 f"Tasdiqlansa — 1 kunlik obuna.\n<i>Jami akkauntlar: {db.users_count()}</i>",
+            reply_markup={"inline_keyboard": [[{"text": "✅ Tasdiqlash", "callback_data": f"ok:{pid}"},
+                                               {"text": "❌ Rad etish", "callback_data": f"no:{pid}"}]]},
+        )
 
     # ---------- to'lov ----------
     def pay_photo(self, msg, uid, chat, plan_key):
@@ -572,6 +603,9 @@ class Bot:
         if not rows:
             return self.say(chat, "Kutilayotgan to'lov yo'q ✅")
         for p in rows:
+            if p["plan"] == "trial":
+                self.trial_to_admin(chat, p["id"], p["username"], p["tg_username"])
+                continue
             self.tg.call(
                 "sendPhoto",
                 chat_id=chat,

@@ -15,6 +15,10 @@ bot = Bot()
 
 
 def _client_key():
+    # Zaxira manzil (Cloudflare) orqali kelgan so'rov: haqiqiy IP'ni X-Client-IP da beradi (kalit bilan tasdiqlanadi)
+    key = config.RELAY_KEY
+    if key and hmac.compare_digest(request.headers.get("X-Relay-Key", ""), key):
+        return "r:" + request.headers.get("X-Client-IP", "?")
     # PythonAnywhere proksisi haqiqiy IP'ni X-Real-IP da beradi (X-Forwarded-For ni mijoz soxtalashtira oladi)
     return request.headers.get("X-Real-IP") or request.remote_addr or "?"
 

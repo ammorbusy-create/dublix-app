@@ -266,36 +266,40 @@ def test_language_choice_and_russian_flow(env):
     assert "Логин" in tg.texts(5)[-1]
 
 
-def test_pro_plan_gives_pro_tier(env):
+def test_every_plan_opens_all_modes(env):
     client, tg = env
     register(client, 1, "ali", "secret12")
     dev = "pc-A-" + "a" * 20
     tok = client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": dev}).get_json()["token"]
     h = {"Authorization": f"Bearer {tok}", "X-Device-Id": dev}
-    send(client, cbq(1, "plan:pro_month"))
-    assert any("200 000" in (t or "") for t in tg.texts(1))
+    send(client, cbq(1, "plan:day"))
+    assert any("10 000" in (t or "") for t in tg.texts(1))
     send(client, msg(1, photo=[{"file_id": "F"}]))
     p = db.pending_payments()[0]
-    assert p["amount"] == 200_000
+    assert p["amount"] == 10_000
     send(client, cbq(999, f"ok:{p['id']}"))
     j = client.post("/api/check", headers=h).get_json()
     assert j["allowed"] is True and j["tier"] == "pro"
-    assert abs(j["pro_expires_at"] - (db.now() + 30 * 86400)) < 5
-    # oddiy obuna ham kamida pro muddatigacha
-    assert j["expires_at"] >= j["pro_expires_at"]
-    # oddiy tarif sotib olinsa ham pro saqlanadi
+    assert abs(j["pro_expires_at"] - (db.now() + 86400)) < 5
     db.extend_subscription(db.get_user_by_name("ali")["id"], "week")
     j2 = client.post("/api/check", headers=h).get_json()
-    assert j2["tier"] == "pro" and j2["expires_at"] == j["expires_at"] + 7 * 86400
+    assert j2["tier"] == "pro" and j2["pro_expires_at"] == j["pro_expires_at"] + 7 * 86400
 
 
-def test_basic_tier(env):
+def test_free_trial_once_with_admin_approval(env):
     client, tg = env
     register(client, 1, "ali", "secret12")
-    db.extend_subscription(db.get_user_by_name("ali")["id"], "month")
-    dev = "pc-A-" + "a" * 20
-    tok = client.post("/api/login", json={"username": "ali", "password": "secret12", "device_id": dev}).get_json()
-    assert tok["tier"] == "basic"
+    send(client, cbq(1, "trial"))
+    p = db.pending_payments()[0]
+    assert p["plan"] == "trial" and p["amount"] == 0
+    assert any("Bepul sinov so'rovi" in (t or "") for t in tg.texts(999))
+    send(client, cbq(1, "trial"))                       # ikkinchi marta — rad
+    assert len(db.pending_payments()) == 1
+    send(client, cbq(999, f"ok:{p['id']}"))
+    u = db.get_user_by_name("ali")
+    assert db.tier_of(u) == "pro" and abs(u["pro_until"] - (db.now() + 86400)) < 5
+    send(client, cbq(1, "trial"))                       # tasdiqlangandan keyin ham — rad
+    assert len(db.pending_payments()) == 0
 
 
 def test_admins_add_and_remove(env):
@@ -367,3 +371,12 @@ def test_token_is_redacted():
         assert "ABC-def" not in s and "XYZ_1" not in s and "<TOKEN>" in s
     finally:
         b.config.BOT_TOKEN = old
+
+
+def test_relay_ip_only_with_key(env, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(config, "RELAY_KEY", "k" * 20)
+    with app_module.app.test_request_context(headers={"X-Relay-Key": "k" * 20, "X-Client-IP": "1.2.3.4", "X-Real-IP": "9.9.9.9"}):
+        assert app_module._client_key() == "r:1.2.3.4"
+    with app_module.app.test_request_context(headers={"X-Relay-Key": "bad", "X-Client-IP": "1.2.3.4", "X-Real-IP": "9.9.9.9"}):
+        assert app_module._client_key() == "9.9.9.9"
