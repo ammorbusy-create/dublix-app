@@ -1,52 +1,21 @@
 //! 2-rejim (Qo'lda): tashqi AI uchun tarjima prompti, javobni tekshirish va TTS matni.
 use crate::{langs, srt::Seg};
 
-/// Tarjima prompti (har doim o'zbekcha; dublyaj tili o'zbekcha bo'lmasa 6-qoida olinadi).
+/// Tarjima prompti — qisqa, inglizcha (har qanday AI aniq tushunadi), javob formati dastur uchun qat'iy.
 pub fn translation_prompt(target: &str, segs: &[Seg]) -> String {
     let n = segs.len();
-    let lang = langs::get(target);
-    let lang_name = match target {
-        "uz" => "o'zbek tiliga (lotin yozuvi)".to_string(),
-        _ => format!("{} tiliga", lang.map(|l| uz_lang_name(l.code)).unwrap_or_else(|| target.to_string())),
-    };
-    let mut rules = vec![
-        "Har bir qator shunday: RAQAM | {soniya} matn".to_string(),
-        format!("Javobda AYNAN {n} ta qator bo'lsin: 1 dan {n} gacha, shu tartibda, har biri bitta qatorda."),
-        "RAQAM va {soniya} qismini o'zgartirma — faqat matnni tarjima qil.".to_string(),
-        "Qatorlarni birlashtirma, bo'lma, tashlab ketma, yangi qator qo'shma. Gap keyingi qatorda davom etsa ham har qatorni alohida tarjima qil.".to_string(),
-        "Tarjima og'zaki, tabiiy va qisqa bo'lsin — {soniya} ichida aytib ulgurilishi kerak (dublyaj). Uzun bo'lsa qisqartir, ma'noni saqla.".to_string(),
-    ];
-    if target == "uz" {
-        rules.push("Ismlarni eshitilishicha yoz. o' va g' uchun oddiy apostrof (') ishlat.".to_string());
-    } else {
-        rules.push("Ismlarni eshitilishicha yoz.".to_string());
-    }
-    rules.push("Javobda faqat qatorlar bo'lsin: izoh, sarlavha, ``` belgilarisiz.".to_string());
-    let mut out = format!("Sen professional dublyaj tarjimonisan. Quyidagi {n} ta qatorni {lang_name} tarjima qil.\n\n");
-    out.push_str("QOIDALAR (juda muhim — javobing dasturga avtomatik yuklanadi):\n");
-    for (i, r) in rules.iter().enumerate() {
-        out.push_str(&format!("{}. {}\n", i + 1, r));
-    }
-    out.push_str("\nQATORLAR:\n");
+    let name = langs::get(target).map(|l| l.english).unwrap_or(target);
+    let script = if target == "uz" { " (Latin script)" } else { "" };
+    let mut out = format!(
+        "Translate these {n} video dubbing lines into {name}{script}.\n\
+Reply with exactly {n} lines, numbered 1-{n}, in this format: N | translation\n\
+Each translation must be natural speech that fits in its {{seconds}}. One line per number, no merging, no comments.\n\n"
+    );
     for (i, s) in segs.iter().enumerate() {
         let sec = (s.end_ms - s.start_ms) as f64 / 1000.0;
         out.push_str(&format!("{} | {{{:.1}s}} {}\n", i + 1, sec, s.text.replace('\n', " ")));
     }
     out
-}
-
-fn uz_lang_name(code: &str) -> String {
-    match code {
-        "uz" => "o'zbek", "kk" => "qozoq", "ky" => "qirg'iz", "tg" => "tojik", "tk" => "turkman", "kaa" => "qoraqalpoq",
-        "ru" => "rus", "en" => "ingliz", "tr" => "turk", "az" => "ozarbayjon", "fa" => "fors", "ar" => "arab", "ur" => "urdu",
-        "hi" => "hind", "bn" => "bengal", "zh" => "xitoy", "ja" => "yapon", "ko" => "koreys", "id" => "indonez", "ms" => "malay",
-        "vi" => "vyetnam", "th" => "tay", "de" => "nemis", "fr" => "fransuz", "es" => "ispan", "it" => "italyan", "pt" => "portugal",
-        "nl" => "golland", "pl" => "polyak", "uk" => "ukrain", "ro" => "rumin", "cs" => "chex", "el" => "grek", "he" => "ivrit",
-        "ka" => "gruzin", "hy" => "arman", "mn" => "mo'g'ul", "ta" => "tamil", "te" => "telugu", "mr" => "marathi",
-        "sv" => "shved", "fi" => "fin", "hu" => "venger",
-        other => other,
-    }
-    .to_string()
 }
 
 /// AI javobini tekshiradi. Xato bo'lsa — foydalanuvchiga tushunarli xabar.
@@ -104,13 +73,13 @@ mod tests {
     #[test]
     fn prompt_format() {
         let p = translation_prompt("uz", &[s(0, 11300, "A student once asked"), s(11300, 14200, "But when")]);
-        assert!(p.contains("Quyidagi 2 ta qatorni o'zbek tiliga (lotin yozuvi) tarjima qil."));
+        assert!(p.contains("Translate these 2 video dubbing lines into Uzbek (Latin script)."));
+        assert!(p.contains("exactly 2 lines, numbered 1-2"));
         assert!(p.contains("1 | {11.3s} A student once asked"));
         assert!(p.contains("2 | {2.9s} But when"));
-        assert!(p.contains("apostrof"));
         let r = translation_prompt("ru", &[s(0, 1000, "x")]);
-        assert!(r.contains("rus tiliga tarjima qil"));
-        assert!(!r.contains("apostrof"));
+        assert!(r.contains("into Russian."));
+        assert!(r.len() < 400);
     }
 
     #[test]
