@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."                       # app/
 APP_DIR="$PWD"
 OUT="$(cd .. && pwd)/mac-build"
-PUBLIC_REPO="${DUBLIX_PUBLIC_REPO:-engineerammor/dublix-releases}"
+PUBLIC_REPO="${DUBLIX_PUBLIC_REPO:-ammorbusy-create/dublix-releases}"
 UPLOAD=0; [ "${1:-}" = "--upload" ] && UPLOAD=1
 
 say() { printf "\n\033[1m▶ %s\033[0m\n" "$*"; }

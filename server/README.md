@@ -6,7 +6,7 @@ PythonAnywhere **bepul** tarifida ishlaydi. Bot webhook rejimida, shuning uchun 
 1. **@BotFather** da bot yarating, tokenni oling. O'z Telegram ID'ingizni **@userinfobot** dan bilib oling.
 2. PythonAnywhere'da **Bash console** oching:
    ```bash
-   git clone https://github.com/engineerammor/dublix.git   # private repo bo'lsa, token bilan
+   git clone https://github.com/ammorbusy-create/dublix.git   # private repo bo'lsa, token bilan
    cd dublix/server
    python3 -m venv ~/venv && source ~/venv/bin/activate
    pip install -r requirements.txt

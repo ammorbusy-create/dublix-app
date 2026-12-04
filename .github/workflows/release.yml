@@ -157,7 +157,7 @@ jobs:
       - name: Public repoga (dublix-releases) nusxalash
         env:
           PUBLIC_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'engineerammor/dublix-releases' }}
+          PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'ammorbusy-create/dublix-releases' }}
         run: |
           if [ -z "$PUBLIC_TOKEN" ]; then echo "RELEASE_TOKEN yo'q — public repoga nusxalanmadi"; exit 0; fi
           cd src-tauri/target/${{ matrix.target }}/release/bundle

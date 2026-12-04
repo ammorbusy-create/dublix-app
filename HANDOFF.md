@@ -8,8 +8,8 @@ Foydalanuvchi o'z **Replicate API kaliti** bilan ishlaydi; obuna Telegram bot or
 Dizayn: oq-qora, minimal (ElevenLabs uslubida, lekin nusxa emas), interfeys tillari: o'zbek / rus / ingliz.
 
 ## Repolar va havolalar
-- Kod (private): `engineerammor/dublix`
-- Yuklab olish (public): `engineerammor/dublix-releases` → **https://github.com/engineerammor/dublix-releases/releases/latest**
+- Kod (private): `ammorbusy-create/dublix`
+- Yuklab olish (public): `ammorbusy-create/dublix-releases` → **https://github.com/ammorbusy-create/dublix-releases/releases/latest**
 - Server (bot + API + baza): **https://ammorby.pythonanywhere.com** (`server/`, PythonAnywhere) — asosiy.
   Cloudflare ishlatilmaydi; `cloud/src/index.js` (D1 versiyasi) — arxiv.
 - Telegram bot: **@dublix_uz_bot** · Yangiliklar kanali: https://t.me/+ZQJXvVtell8xNTQ6

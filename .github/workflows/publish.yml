@@ -16,7 +16,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     env:
-      PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'engineerammor/dublix-releases' }}
+      PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'ammorbusy-create/dublix-releases' }}
     steps:
       - uses: actions/checkout@v4
       - name: Ko'chirish

@@ -13,7 +13,7 @@ import db
 bp = Blueprint("site", __name__)
 
 SITE = config.SITE_URL.rstrip("/")
-RELEASES = "engineerammor/dublix-releases"
+RELEASES = "ammorbusy-create/dublix-releases"
 # GitHub javob bermasa — oxirgi ma'lum versiya
 FALLBACK = {
     "windows": f"https://github.com/{RELEASES}/releases/latest",
