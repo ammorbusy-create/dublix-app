@@ -120,4 +120,7 @@ def telegram_webhook(secret):
     return jsonify(reply) if reply else "ok"
 
 
+import site_pages  # noqa: E402
+app.register_blueprint(site_pages.bp)
+
 application = app  # PythonAnywhere WSGI uchun

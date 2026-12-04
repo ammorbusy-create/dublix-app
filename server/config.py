@@ -33,6 +33,9 @@ RELAY_KEY = os.environ.get("RELAY_KEY", "")                # zaxira manzil (Clou
 MAX_DEVICES = int(os.environ.get("MAX_DEVICES", "1"))      # bitta akkaunt nechta kompyuterga bog'lanadi
 TZ_OFFSET_HOURS = 5                                         # Toshkent
 
+SITE_URL = os.environ.get("SITE_URL", "https://ammorby.pythonanywhere.com")
+BOT_URL = os.environ.get("BOT_URL", "https://t.me/dublix_uz_bot")
+GOOGLE_VERIFY = os.environ.get("GOOGLE_VERIFY", "")       # Search Console "HTML tag" kodi (ixtiyoriy)
 CHANNEL_URL = os.environ.get("CHANNEL_URL", "https://t.me/+ZQJXvVtell8xNTQ6")
 
 # Bitta turdagi obuna: hamma tariflar barcha rejimlarni ochadi (tier "pro")
