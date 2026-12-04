@@ -2,6 +2,7 @@ name = "dublix-api"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+keep_vars = true
 
 [vars]
 TG_API = "https://api.telegram.org"

@@ -618,6 +618,7 @@ export default {
       const r = await tgCall(env, "setWebhook", { url: `${url.origin}/tg/${env.WEBHOOK_SECRET}`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] });
       return json(r);
     }
+    ctx.waitUntil(ensureWebhook(env, new Db(env)).catch((e) => console.log("webhook xato:", redact(e, env))));
     return new Response("Dublix", { status: 200 });
   },
   async scheduled(event, env, ctx) {

@@ -1,7 +1,7 @@
 //! Build paytida beriladigan sozlamalar (GitHub Actions: repository variables).
 pub const API_BASE: &str = match option_env!("DUBLIX_API_BASE") {
     Some(v) => v,
-    None => "https://ammorby.pythonanywhere.com",
+    None => "https://dublix-api.dublix.workers.dev",
 };
 pub const BOT_URL: &str = match option_env!("DUBLIX_BOT_URL") {
     Some(v) => v,

@@ -10,9 +10,9 @@ Dizayn: oq-qora, minimal (ElevenLabs uslubida, lekin nusxa emas), interfeys till
 ## Repolar va havolalar
 - Kod (private): `engineerammor/dublix`
 - Yuklab olish (public): `engineerammor/dublix-releases` → **https://github.com/engineerammor/dublix-releases/releases/latest**
-- Server (bot + API): **https://ammorby.pythonanywhere.com** (PythonAnywhere bepul, web app + webhook)
+- Server (bot + API): **https://dublix-api.dublix.workers.dev** (Cloudflare Workers + D1, `cloud/`). Eski `server/` (PythonAnywhere) — arxiv
 - Telegram bot: **@dublix_uz_bot** · Yangiliklar kanali: https://t.me/+ZQJXvVtell8xNTQ6
-- Joriy versiya: **v0.2.2** (yangi kesish usuli) — public sahifada (uchala platforma, public sahifada)
+- Joriy versiya: **v0.2.3** (Cloudflare server)
 
 ## Tuzilma
 ```
