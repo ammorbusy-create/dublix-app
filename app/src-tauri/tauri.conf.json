@@ -49,8 +49,7 @@
       "binaries/whisper-cli"
     ],
     "resources": {
-      "resources/": "resources/",
-      "fonts/": "fonts/"
+      "resources/": "resources/"
     },
     "category": "Video",
     "shortDescription": "Dublix \u2014 video dublyaj",

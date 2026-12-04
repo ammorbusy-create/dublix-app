@@ -47,9 +47,8 @@ pub fn run(out: &Path) -> i32 {
         }
     }
     let res = resources_dir();
-    // Whisper VAD modeli va subtitr shrifti
-    let fonts = res.parent().map(|p| p.join("fonts")).unwrap_or_default();
-    for (what, f) in [("silero VAD", res.join(crate::whisper::VAD_FILE)), ("subtitr shrifti", fonts.join("DejaVuSans-Bold.ttf"))] {
+    // Whisper VAD modeli
+    for (what, f) in [("silero VAD", res.join(crate::whisper::VAD_FILE))] {
         match std::fs::metadata(&f) {
             Ok(m) if m.len() > 100_000 => log.push_str(&format!("OK   {what}: {} KB\n", m.len() / 1024)),
             _ => {

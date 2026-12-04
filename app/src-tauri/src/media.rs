@@ -43,46 +43,6 @@ pub async fn ffmpeg(args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// ffmpeg berilgan papkada (subtitr fayliga nisbiy yo'l — Windows'dagi "C:" muammosisiz).
-pub async fn ffmpeg_in(dir: &Path, args: &[&str]) -> Result<()> {
-    let out = cmd("ffmpeg")
-        .current_dir(dir)
-        .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"])
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .await
-        .context("ffmpeg ishga tushmadi")?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        bail!("ffmpeg: {}", err.lines().rev().take(4).collect::<Vec<_>>().join(" | "));
-    }
-    Ok(())
-}
-
-/// Subtitrni videoga yozadi (rasmga "kuydiriladi"). Bo'lmasa — o'chirib-yoqiladigan subtitr yo'lagi qo'shiladi.
-/// Qaytaradi: true = rasmga yozildi, false = alohida yo'lak.
-pub async fn burn_subtitles(video: &Path, srt: &Path, font_dir: &Path, out: &Path) -> Result<bool> {
-    let tmp = out.parent().unwrap_or(Path::new(".")).join("subs_tmp");
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(tmp.join("fonts"))?;
-    std::fs::copy(srt, tmp.join("subs.srt"))?;
-    for f in std::fs::read_dir(font_dir).into_iter().flatten().flatten() {
-        let _ = std::fs::copy(f.path(), tmp.join("fonts").join(f.file_name()));
-    }
-    let vf = "subtitles=subs.srt:fontsdir=fonts:force_style='FontName=DejaVu Sans,Bold=1,FontSize=20,Outline=2,Shadow=0,MarginV=24'";
-    let burned = ffmpeg_in(&tmp, &["-i", p(video), "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "copy", p(out)]).await;
-    let res = match burned {
-        Ok(()) => Ok(true),
-        Err(_) => ffmpeg(&["-i", p(video), "-i", p(&tmp.join("subs.srt")), "-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text", p(out)])
-            .await
-            .map(|_| false),
-    };
-    let _ = std::fs::remove_dir_all(&tmp);
-    res
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Probe {
     pub duration_ms: i64,

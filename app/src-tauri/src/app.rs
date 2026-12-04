@@ -623,24 +623,6 @@ pub async fn save_srt(app: AppHandle, st: State<'_, AppState>, id: String) -> R<
     }
 }
 
-/// Subtitrli video: bir marta yaratiladi ("<nom>_dublix_sub.mp4").
-#[tauri::command]
-pub async fn subtitled_video(app: AppHandle, st: State<'_, AppState>, id: String) -> R<Value> {
-    let srt = srt_path(&st, &id)?;
-    let ub = user_base(&st)?;
-    let video = PathBuf::from(project::load(&ub, &id).map_err(e)?.output.ok_or("NOT_READY")?);
-    let stem = video.file_stem().and_then(|s| s.to_str()).unwrap_or("video").to_string();
-    let out = video.with_file_name(format!("{stem}_sub.mp4"));
-    if out.exists() {
-        return Ok(json!({"path": out.to_string_lossy(), "burned": true}));
-    }
-    let fonts = app.path().resource_dir().map_err(e)?.join("fonts");
-    let tmp = out.with_extension("tmp.mp4");
-    let burned = media::burn_subtitles(&video, &srt, &fonts, &tmp).await.map_err(e)?;
-    std::fs::rename(&tmp, &out).map_err(e)?;
-    Ok(json!({"path": out.to_string_lossy(), "burned": burned}))
-}
-
 /// Loyiha logini tizim dasturida ochish.
 #[tauri::command]
 pub fn open_log(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {

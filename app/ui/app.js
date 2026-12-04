@@ -541,20 +541,8 @@ function toggleVideo(el, path) {
 function resultCard(path, title, id) {
   const subBox = h("div", { class: "row wrap", style: "margin-top:12px" });
   if (id) {
-    const subBtn = h("button", { class: "btn sm", onclick: async () => {
-      subBtn.disabled = true; subBtn.replaceChildren(h("div", { class: "spin" }), t("sub_making"));
-      try {
-        const r = await invoke("subtitled_video", { id });
-        subBtn.replaceChildren(t("sub_video"));
-        if (!r.burned) toast(t("sub_soft"));
-        modal({ title: t("sub_ready"), text: r.path, actions: [{ label: t("reveal"), fn: () => invoke("reveal_path", { path: r.path }) },
-          { label: t("save_as"), cls: "primary", fn: async () => { try { if (await invoke("save_file", { from: r.path })) toast(t("saved")); } catch (x) { toast(errText(x), true); } } }] });
-      } catch (x) { subBtn.replaceChildren(t("sub_video")); toast(errText(x), true); }
-      finally { subBtn.disabled = false; }
-    } }, t("sub_video"));
     subBox.append(h("span", { class: "muted small" }, t("subtitles") + ":"),
-      h("button", { class: "btn sm", onclick: async () => { try { if (await invoke("save_srt", { id })) toast(t("saved")); } catch (x) { toast(errText(x), true); } } }, t("sub_srt")),
-      subBtn);
+      h("button", { class: "btn sm", onclick: async () => { try { if (await invoke("save_srt", { id })) toast(t("saved")); } catch (x) { toast(errText(x), true); } } }, t("sub_srt")));
   }
   return h("div", { class: "card result" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, title),

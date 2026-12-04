@@ -39,8 +39,8 @@ assets/              ikonka (SVG), telegram/ (bot avatarlari)
 - `align.rs`: `phonetic()` (kirill/turk/lotin -> bitta ko'rinish) + `snap_to_silence()` (kesish chetini ±200 ms sukutga).
 - Ovoz tanlash: auto va pro rejimda SRT'dan keyin kutadi ("voices"), asl ovoz namunasi barcha rejimlarda. PRO uchun STT bulutda
   bo'lishi shart (diarizatsiya). Qo'lda tarjima varianti auto/pro'da: tarjima kutiladi, keyin avtomatik davom.
-- Subtitr: har part `subs.json` -> yakuniy `<nom>_dublix.srt`; `subtitled_video` ffmpeg subtitles (DejaVuSans-Bold, `fonts/`),
-  bo'lmasa mov_text yo'lak.
+- Subtitr: har part `subs.json` -> yakuniy `<nom>_dublix.srt`, foydalanuvchiga alohida fayl (`save_srt`). Videoga yozilmaydi
+  (foydalanuvchi shunday so'ragan).
 - Sinov: `examples/e2e.rs` (MODE/STT/TRANSLATOR/TTS env), soxta serverlar DUBLIX_<XIZMAT>_BASE orqali (faqat debug/e2e profil).
 
 ## So'nggi o'zgarishlar (v0.2.2 va server)

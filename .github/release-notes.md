@@ -4,7 +4,7 @@
 - **Tarjima modellari ro'yxati** — har birida *1 soat video ≈ $X* narxi. Yoki **qo'lda tarjima** (qisqa prompt, istalgan AI).
 - **Ovoz tanlash** barcha rejimlarda: avval asl ovozni eshitasiz, keyin mos ovozni tanlab tinglaysiz.
 - **Qo'lda rejim butunlay bepul** — hech qanday kalit kerak emas.
-- **Subtitr:** tayyor videoning SRT faylini yuklab olish yoki subtitrli video yasash.
+- **Subtitr:** tayyor videoning tarjima subtitri (SRT fayl) alohida yuklab olinadi.
 
 ---
 
