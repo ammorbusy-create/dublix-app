@@ -45,7 +45,13 @@ const fmtDt = (ts) => {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 };
 const money = (n, lang = "uz") => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (lang === "ru" ? " сум" : " so'm");
-const planTitle = (k, lang = "uz") => PLANS[k].title[lang] || PLANS[k].title.uz;
+const TRIAL = { days: 1, tier: "pro", title: { uz: "🎁 Bepul sinov (1 kun)", ru: "🎁 Бесплатный тест (1 день)" } };
+const plan = (k) => (k === "trial" ? TRIAL : PLANS[k]);
+const planTitle = (k, lang = "uz") => plan(k).title[lang] || plan(k).title.uz;
+const TRIAL_TXT = {
+  uz: { sent: "🎁 So'rovingiz adminga yuborildi. Tasdiqlansa, 1 kunlik bepul sinov ochiladi.", used: "Bepul sinov har akkauntga faqat bir marta beriladi." },
+  ru: { sent: "🎁 Запрос отправлен администратору. После подтверждения откроется бесплатный тест на 1 день.", used: "Бесплатный тест даётся только один раз на аккаунт." },
+};
 const fmt = (s, kw = {}) => s.replace(/\{(\w+)\}/g, (m, k) => (k in kw ? kw[k] : m));
 const redact = (s, env) => String(s).split(env.BOT_TOKEN || "\u0000").join("<TOKEN>").replace(/bot\d+:[A-Za-z0-9_-]+/g, "bot<TOKEN>");
 
@@ -77,8 +83,8 @@ class Db {
 
   tier(u) { const t = now(); return u.pro_until > t ? "pro" : u.sub_until > t ? "basic" : null; }
   async extend(userId, planKey, days, tier) {
-    days = days ?? PLANS[planKey].days;
-    tier = tier || (planKey ? PLANS[planKey].tier : "basic");
+    days = days ?? plan(planKey).days;
+    tier = tier || (planKey ? plan(planKey).tier : "basic");
     const r = await this.first("SELECT sub_until, pro_until FROM users WHERE id=?", userId);
     let pro = r.pro_until, sub;
     if (tier === "pro") { pro = Math.max(r.pro_until, now()) + days * 86400; sub = Math.max(r.sub_until, pro); }
@@ -138,7 +144,7 @@ class Db {
     const until = approve ? await this.extend(p.user_id, p.plan) : null;
     return { p, until };
   }
-  pending() { return this.all("SELECT p.*, u.username FROM payments p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id"); }
+  pending() { return this.all("SELECT p.*, u.username, u.tg_username FROM payments p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id"); }
   async stats() {
     const t = now();
     const [a, b, c, d, e, f] = await this.d.batch([
@@ -199,6 +205,7 @@ class Bot {
   async plansKb(lang) {
     const rows = [];
     for (const k of Object.keys(PLANS)) rows.push([{ text: `${planTitle(k, lang)} — ${money(await this.db.price(k), lang)}`, callback_data: `plan:${k}` }]);
+    rows.push([{ text: TRIAL.title[lang] || TRIAL.title.uz, callback_data: "trial" }]);
     return { inline_keyboard: rows };
   }
 
@@ -362,6 +369,7 @@ class Bot {
       await this.say(chat, await this.t(uid, "lang_set"));
       return this.welcome(chat);
     }
+    if (data === "trial") return this.trialRequest(uid, chat);
     if (data.startsWith("plan:")) {
       const key = data.slice(5);
       if (!PLANS[key] || !(await this.db.userByTg(uid))) return;
@@ -406,8 +414,9 @@ class Bot {
       if (!res) return this.say(chat, "Bu to'lov allaqachon ko'rib chiqilgan.");
       const { p, until } = res;
       const u = await this.db.userById(p.user_id);
-      await this.tg("editMessageCaption", { chat_id: chat, message_id: cb.message.message_id,
-        caption: `${approve ? "✅ TASDIQLANDI" : "❌ RAD ETILDI"}\n#${p.id} · ${u.username} · ${planTitle(p.plan)} · ${money(p.amount)}` });
+      const verdict = `${approve ? "✅ TASDIQLANDI" : "❌ RAD ETILDI"}\n#${p.id} · ${u.username} · ${planTitle(p.plan)} · ${money(p.amount)}`;
+      if (p.plan === "trial") await this.tg("editMessageText", { chat_id: chat, message_id: cb.message.message_id, text: verdict });
+      else await this.tg("editMessageCaption", { chat_id: chat, message_id: cb.message.message_id, caption: verdict });
       const lang = await this.L(u.tg_id);
       // foydalanuvchiga — tashqi yo'l bilan (bu webhook admin chatiga tegishli)
       const send = (text, kb) => this.tg("sendMessage", { chat_id: u.tg_id, text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb });
@@ -416,6 +425,23 @@ class Bot {
         await send(await this.t(u.tg_id, "channel_line"), await this.channelKb(u.tg_id));
       } else await send(await this.t(u.tg_id, "rejected", { support: await this.db.support() }), await this.menu(u.tg_id));
     }
+  }
+
+  // ---------- bepul sinov (admin tasdiqlaydi — ko'p akkaunt ochib suiiste'mol qilinmasin)
+  async trialRequest(uid, chat) {
+    const user = await this.db.userByTg(uid);
+    if (!user) return this.say(chat, await this.t(uid, "need_account"), "menu");
+    const tx = TRIAL_TXT[await this.L(uid)];
+    if (await this.db.first("SELECT 1 FROM payments WHERE user_id=? AND plan='trial' AND status IN ('pending','approved')", user.id)) return this.say(chat, tx.used);
+    const pid = (await this.db.run("INSERT INTO payments(user_id,plan,amount,photo_file_id,created_at) VALUES(?,?,?,?,?)", user.id, "trial", 0, null, now())).meta.last_row_id;
+    for (const admin of await this.allAdmins()) await this.trialToAdmin(admin, pid, user.username, user.tg_username);
+    return this.say(chat, tx.sent, "menu");
+  }
+  async trialToAdmin(chat, pid, username, tgUsername) {
+    const n = (await this.db.first("SELECT COUNT(*) n FROM users")).n;
+    return this.tg("sendMessage", { chat_id: chat, parse_mode: "HTML",
+      text: `🎁 Bepul sinov so'rovi #${pid}\nUser: <b>${username}</b> (@${tgUsername || "-"})\nTasdiqlansa — 1 kunlik obuna.\n<i>Jami akkauntlar: ${n}</i>`,
+      reply_markup: { inline_keyboard: [[{ text: "✅ Tasdiqlash", callback_data: `ok:${pid}` }, { text: "❌ Rad etish", callback_data: `no:${pid}` }]] } });
   }
 
   // ---------- to'lov
@@ -493,6 +519,7 @@ class Bot {
     const rows = await this.db.pending();
     if (!rows.length) return this.say(chat, "Kutilayotgan to'lov yo'q ✅");
     for (const p of rows) {
+      if (p.plan === "trial") { await this.trialToAdmin(chat, p.id, p.username, p.tg_username); continue; }
       await this.tg("sendPhoto", { chat_id: chat, photo: p.photo_file_id, caption: `💳 #${p.id} · ${p.username} · ${planTitle(p.plan)} · ${money(p.amount)}`,
         reply_markup: { inline_keyboard: [[{ text: "✅ Tasdiqlash", callback_data: `ok:${p.id}` }, { text: "❌ Rad etish", callback_data: `no:${p.id}` }]] } });
     }

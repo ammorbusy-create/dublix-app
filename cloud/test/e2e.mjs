@@ -14,7 +14,7 @@ const tg = http.createServer((req, res) => {
 }).listen(9999);
 
 execSync("rm -rf .wrangler/state && npx wrangler d1 execute dublix --local --file schema.sql", { stdio: "ignore" });
-const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", "8799", "--test-scheduled"], { stdio: ["ignore", "pipe", "pipe"] });
+const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", "8799", "--test-scheduled"], { stdio: ["ignore", "pipe", "pipe"], detached: true });
 let log = ""; dev.stdout.on("data", (d) => (log += d)); dev.stderr.on("data", (d) => (log += d));
 const B = "http://127.0.0.1:8799";
 for (let i = 0; i < 60; i++) { try { await fetch(B + "/api/ping"); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
@@ -86,7 +86,7 @@ try {
   step("to'lov");
   const d = (await import("../src/data.js")).default;
   r = await upd(42, d.T.uz.btn_buy);
-  assert.ok(r.some((m) => m.reply_markup?.inline_keyboard?.length === 4));
+  assert.ok(r.some((m) => m.reply_markup?.inline_keyboard?.length === 5));
   r = await cb(42, "plan:week");
   assert.match(texts(r), /20 000/);
   r = await upd(42, "", { photo: [{ file_id: "small" }, { file_id: "big" }] });
@@ -100,6 +100,23 @@ try {
   assert.match(texts(await cb(1000, pid)), /allaqachon/);
   j = await (await api("/api/check", {}, { authorization: "Bearer " + token, "x-device-id": "D".repeat(32) })).json();
   assert.equal(j.allowed, true); assert.equal(j.tier, "pro");
+
+  // bepul sinov
+  step("bepul sinov");
+  await upd(77, "/start"); await cb(77, "lang:uz"); await upd(77, d.T.uz.btn_reg); await upd(77, "trialuser"); await upd(77, "secret123");
+  r = await upd(77, d.T.uz.btn_buy);
+  const tb = r.flatMap((m) => m.reply_markup?.inline_keyboard || []).flat().find((b) => b.callback_data === "trial");
+  assert.ok(tb);
+  r = await cb(77, "trial");
+  const tAdm = r.find((m) => m.chat_id === 1000 && /Bepul sinov so'rovi/.test(m.text || ""));
+  assert.ok(tAdm); assert.match(texts(r), /adminga yuborildi/);
+  assert.match(texts(await cb(77, "trial")), /bir marta/);
+  r = await cb(1000, tAdm.reply_markup.inline_keyboard[0][0].callback_data);
+  assert.ok(r.some((m) => m.method === "editMessageText" && /TASDIQLANDI/.test(m.text)));
+  j = await (await api("/api/login", { username: "trialuser", password: "secret123", device_id: "T".repeat(32) })).json();
+  assert.equal(j.ok, true); assert.equal(j.active, true);
+  assert.ok(j.expires_at - Date.now() / 1000 < 86400 + 60 && j.expires_at - Date.now() / 1000 > 86400 - 60);
+  assert.match(texts(await cb(77, "trial")), /bir marta/);
 
   // admin: narx, grant, reset_device, user
   step("admin: narx, grant, reset_device, user");
@@ -156,4 +173,4 @@ try {
   console.log("HAMMASI O'TDI ✅");
 } catch (e) {
   console.error(e); console.error(log.slice(-3000)); process.exitCode = 1;
-} finally { dev.kill(); tg.close(); setTimeout(() => process.exit(), 500); }
+} finally { try { process.kill(-dev.pid, "SIGTERM"); } catch {} tg.close(); setTimeout(() => process.exit(), 500); }
