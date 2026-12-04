@@ -12,7 +12,7 @@ Dizayn: oq-qora, minimal (ElevenLabs uslubida, lekin nusxa emas), interfeys till
 - Yuklab olish (public): `engineerammor/dublix-releases` → **https://github.com/engineerammor/dublix-releases/releases/latest**
 - Server (bot + API): **https://ammorby.pythonanywhere.com** (PythonAnywhere bepul, web app + webhook)
 - Telegram bot: **@dublix_uz_bot** · Yangiliklar kanali: https://t.me/+ZQJXvVtell8xNTQ6
-- Joriy versiya: **v0.2.2** (yangi kesish usuli) (uchala platforma, public sahifada)
+- Joriy versiya: **v0.2.2** (yangi kesish usuli) — public sahifada (uchala platforma, public sahifada)
 
 ## Tuzilma
 ```
@@ -27,6 +27,29 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 .github/workflows/   release.yml (build), publish.yml (public'ga ko'chirish), release-notes.md
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
+
+## So'nggi o'zgarishlar (v0.2.2 va server)
+- **TTS kesish (align.rs):** so'zlar TARTIB bo'yicha moslanadi (Levenshtein o'xshashlik >= 0.6); kesish chegarasi ikki gap
+  orasidagi ENG UZUN pauzada; scribe tashlab ketgan chetdagi so'zlar uchun joy qoldiriladi; zaxira 80/100 ms.
+  Scribe'ga AYNAN kesiladigan WAV FLAC qilib yuboriladi. Kesilgan bo'lakdan jimlik olinmaydi. Sun'iy sinovda
+  so'z o'rtasidan kesish 81% -> 0.6%. Fon bo'laklari ulanishida 10 ms silliqlash, yumshoq cheklagich (soft_limit),
+  partlar uzluksiz PCM audio bilan birlashtiriladi (eski versiyada part ulanishida jimlik bor edi).
+- **Server:** PythonAnywhere bepul proksisi tez-tez 503 beradi -> bot javobining oxirgisi Telegram webhook JAVOBI ichida
+  qaytariladi (proksisiz); Telegram.call 503 da qayta urinadi; /api/check Telegram'ga hech narsa yubormaydi; token loglarda
+  `redact()` bilan yashiriladi. Bot tokeni chatda ochilib qolgani uchun foydalanuvchiga /revoke qilish aytilgan.
+- Har akkauntning loyihalari/kaliti alohida; loyiha `log.txt` + jonli Replicate holati; 15 daqiqalik prediction chegarasi.
+- CI: build branch push -> uchala platforma -> private Release + `RELEASE_TOKEN` bilan public `dublix-releases` (ishlaydi).
+  Public nusxalash qadamidagi `ls` xatosi tuzatilgan. Faqat qayta joylash: `git push origin main:publish`.
+
+## HOZIRGI VAZIFA (to'xtagan joy): tarjima narxini kamaytirish
+Foydalanuvchining haqiqiy Replicate cheki (google/gemini-3.1-pro, ~20 daqiqalik video): input 11 884 token ($2/M) = $0.02,
+output 63 774 token ($12/M) = $0.77 -> jami $0.79. Output'ning ~50k tokeni "thinking". 1 soat ~ $2.40.
+Taklif qilingan (foydalanuvchi hali "qil" demagan — avval tasdiqlatish):
+1. Gemini 3.1 Pro uchun fikrlash darajasini pasaytirish (sxemada thinking_level/thinking_budget bo'lsa) -> ~4x arzon.
+2. Sozlamalarda "Tarjima modeli" tanlovi: Gemini 3.1 Pro / Gemini 3 Flash (~20x arzon) / GPT-5 mini / Claude Sonnet 5.5.
+   models.rs translate() model nomini parametr qilib olsin (hozir config::MODEL_TRANSLATE).
+3. Har loyihada haqiqiy xarajat: Replicate prediction `metrics` (input/output token) -> loyiha sahifasida $ ko'rinsin.
+Eslatma: bu sessiyadagi Replicate ulanish tokeni ishlamaydi (401) — narxlarni foydalanuvchi replicate.com'dan beradi.
 
 ## Dublyaj usuli (foydalanuvchiniki — o'zgartirilmaydi)
 1. To'liq SRT: `elevenlabs/scribe-v2` (so'z vaqtlari). 2. Video >6 daq bo'lsa ~5 daqiqalik partlar, kesish SRT segmenti oxirida.
