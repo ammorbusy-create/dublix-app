@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dublix — videolarni o'zbek tiliga avtomatik dublyaj qilish dasturi</title>
+<title>Dublix — AI bilan videolarni o'zbek tiliga dublyaj qilish (o'zbekcha dublyaj dasturi)</title>
 <meta name="description" content="Dublix — YouTube va kompyuterdagi videolarni o'zbek tiliga avtomatik tarjima qilib, tabiiy ovoz bilan dublyaj qiladigan dastur. Fon musiqasi saqlanadi, ovoz vaqtga moslashadi. Windows va macOS uchun.">
 <meta name="keywords" content="o'zbekcha dublyaj, video tarjima, o'zbek tiliga tarjima, sun'iy intellekt ovoz, AI dublyaj, dublix, озвучка на узбекском, перевод видео на узбекский">
 <meta name="theme-color" content="#fafafa">
@@ -90,6 +90,10 @@ body.ready h1 .w>span{transform:none}
 /* demo — oyna oyna */
 .demo{position:relative;margin:80px auto 0;max-width:1000px;border-radius:30px;padding:10px;background:var(--glass);border:1px solid rgba(255,255,255,.8);box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 40px 100px -40px rgba(0,0,0,.35);backdrop-filter:blur(24px) saturate(1.3);-webkit-backdrop-filter:blur(24px) saturate(1.3)}
 .demo-in{border-radius:22px;background:rgba(255,255,255,.6);border:1px solid var(--line);padding:20px;text-align:left}
+.yt{display:block;position:relative;width:100%;aspect-ratio:16/9;border:0;padding:0;border-radius:16px;overflow:hidden;background:#0a0a0a;cursor:pointer}
+.yt img,.yt iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+.ytp{position:absolute;inset:0;margin:auto;width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.18);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.35);display:grid;place-items:center;transition:transform .4s var(--ease)}
+.yt:hover .ytp{transform:scale(1.08)}
 .dtop{display:flex;align-items:center;gap:8px;margin-bottom:18px}
 .dot{width:11px;height:11px;border-radius:50%;background:#d4d4d4}
 .dtitle{margin-left:12px;font-size:13px;color:var(--fg3)}
@@ -207,7 +211,7 @@ footer nav{font-size:14px}
 <div class="hero">
   <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="grid-bg"></div>
   <div class="wrap">
-    <div class="pill rv"><b>AI</b><span data-t="pill">Windows va macOS uchun dublyaj dasturi</span></div>
+    <div class="pill rv"><b>AI</b><span data-t="pill">AI yordamida o'zbekcha dublyaj dasturi</span></div>
     <h1 data-h="h1">Har qanday videoni <span class="grad">o'zbek tilida</span> gapirtiring</h1>
     <p class="lead rv" data-t="lead">Dublix videoni tinglaydi, o'zbekchaga tarjima qiladi va tabiiy ovoz bilan qayta ovozlantiradi. Fon musiqasi saqlanadi, har bir gap o'z vaqtiga tushadi.</p>
     <div class="ctas rv">
@@ -239,7 +243,7 @@ footer nav{font-size:14px}
 <section id="features"><div class="wrap">
   <div class="eyebrow rv" data-t="e1">Imkoniyatlar</div>
   <h2 class="rv" data-t="h2a">Professional dublyaj — bir necha tugma bilan</h2>
-  <p class="sec-sub rv" data-t="s2a">Studiya, aktyor va montajchi kerak emas. Dublix hammasini o'zi qiladi.</p>
+  <p class="sec-sub rv" data-t="s2a">Studiya, aktyor va montajchi kerak emas. Sun'iy intellekt (AI) videoni o'zbek tiliga tarjima qiladi va dublyaj qiladi.</p>
   <div class="bento">
     <div class="cell big rv">
       <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div>
@@ -333,13 +337,15 @@ footer nav{font-size:14px}
 </div></footer>
 
 <script>
+// YouTube video: havoladagi ID (masalan https://youtu.be/AbC123xyz → "AbC123xyz"). Bo'sh bo'lsa — namuna ko'rinadi.
+const YOUTUBE = "";
 const RELEASES = "ammorbusy-create/dublix-releases";
 const L = {
- ru:{n1:"Возможности",n2:"Как это работает",n3:"Скачать",n4:"Вопросы",dl:"Скачать",pill:"Программа дубляжа для Windows и macOS",
+ ru:{n1:"Возможности",n2:"Как это работает",n3:"Скачать",n4:"Вопросы",dl:"Скачать",pill:"ИИ-дубляж видео на узбекский язык",
   h1:'Любое видео — <span class="grad">на узбекском языке</span>',
   lead:"Dublix слушает видео, переводит на узбекский и озвучивает естественным голосом. Музыка сохраняется, каждая фраза попадает в своё время.",
   bot:"Telegram-бот",hint:"Можно попробовать бесплатно",chan:"Канал новостей",spk:"Идёт дубляж",bgm:"Фоновая музыка",kept:"сохранена",
-  e1:"Возможности",h2a:"Профессиональный дубляж — в пару кликов",s2a:"Не нужны студия, актёры и монтажёр. Dublix делает всё сам.",
+  e1:"Возможности",h2a:"Профессиональный дубляж — в пару кликов",s2a:"Не нужны студия, актёры и монтажёр. Искусственный интеллект (ИИ) переводит и озвучивает видео на узбекском.",
   f1:"Естественный узбекский голос",f1d:"Современные ИИ-голоса звучат как живой человек. Прослушайте и выберите подходящий.",
   f2:"Каждому свой голос",f2d:"Если в видео говорят несколько человек, Dublix их различит и даст каждому свой голос. Интервью, диалоги, фильмы — всё звучит естественно.",
   f3:"Умный перевод",f3d:"Сохраняет смысл и подгоняет длину фраз. При желании перевод можно отредактировать.",
@@ -407,11 +413,18 @@ function start(){ document.body.classList.add("ready"); document.querySelectorAl
 if (seen) { intro.remove(); requestAnimationFrame(start); }
 else { sessionStorage.setItem("intro", 1); setTimeout(() => { intro.classList.add("out"); setTimeout(start, 350); setTimeout(() => intro.remove(), 1200); }, 1650); }
 
+// YouTube video (bosilganda yuklanadi — sayt tez ochiladi)
+if (YOUTUBE) {
+  const box = document.querySelector(".demo-in");
+  box.innerHTML = `<button class="yt" aria-label="Play"><img src="https://i.ytimg.com/vi/${YOUTUBE}/maxresdefault.jpg" alt="Dublix — o'zbekcha AI dublyaj namunasi" loading="lazy"><span class="ytp"><svg width="26" height="26" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></span></button>`;
+  box.querySelector(".yt").onclick = () => { box.innerHTML = `<div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/${YOUTUBE}?autoplay=1&rel=0" title="Dublix" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`; };
+}
+
 // to'lqin ustunlari
 document.querySelectorAll(".bars").forEach(b => { for (let i = 0; i < +b.dataset.n; i++) { const s = document.createElement("i"); s.style.animationDelay = (-Math.random()*1.2).toFixed(2)+"s"; b.appendChild(s); } });
 // subtitr almashadi
 const subs = ["Bugun sizga shaharning eng go'zal joylarini ko'rsataman.","Bu yerdagi bozor yuz yildan beri ishlaydi.","Keling, avval mahalliy taomlarni tatib ko'ramiz."];
-let si = 0; setInterval(() => { const s = document.getElementById("sub"); s.style.opacity = 0; setTimeout(() => { si = (si+1) % subs.length; s.textContent = subs[si]; s.style.opacity = 1; }, 400); }, 3200);
+let si = 0; setInterval(() => { const s = document.getElementById("sub"); if (!s) return; s.style.opacity = 0; setTimeout(() => { si = (si+1) % subs.length; s.textContent = subs[si]; s.style.opacity = 1; }, 400); }, 3200);
 
 // kompyuterni aniqlash
 function detectOS(){
