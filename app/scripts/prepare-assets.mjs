@@ -48,10 +48,22 @@ const exe = triple.includes("windows") ? ".exe" : "";
 fs.mkdirSync(bins, { recursive: true });
 const target = (n) => path.join(bins, `${n}-${triple}${exe}`);
 
+// Tarmoq uzilsa (CI'da ba'zan "other side closed") 5 martagacha qayta urinadi
+async function fetchRetry(url, opts) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url, { redirect: "follow", ...opts });
+      if (!r.ok) throw new Error(`${url} -> ${r.status}`);
+      return Buffer.from(await r.arrayBuffer());
+    } catch (e) {
+      if (i >= 5) throw e;
+      console.log(`yuklab bo'lmadi (${e.message}), ${i * 10} s dan keyin qayta urinish ${i + 1}/5`);
+      await new Promise((ok) => setTimeout(ok, i * 10000));
+    }
+  }
+}
 async function download(url, dest) {
-  const r = await fetch(url, { redirect: "follow" });
-  if (!r.ok) throw new Error(`${url} -> ${r.status}`);
-  fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
+  fs.writeFileSync(dest, await fetchRetry(url));
   fs.chmodSync(dest, 0o755);
 }
 
@@ -68,9 +80,8 @@ if (placeholder) {
     const plat = triple.includes("windows") ? "win32-x64" : triple.startsWith("aarch64-apple") ? "darwin-arm64"
       : triple.startsWith("x86_64-apple") ? "darwin-x64" : triple.startsWith("aarch64") ? "linux-arm64" : "linux-x64";
     const tag = require("ffmpeg-static/package.json")["ffmpeg-static"]["binary-release-tag"];
-    const r = await fetch(`https://github.com/eugeneware/ffmpeg-static/releases/download/${tag}/ffmpeg-${plat}.gz`, { redirect: "follow" });
-    if (!r.ok) throw new Error("ffmpeg yuklanmadi: " + r.status);
-    fs.writeFileSync(target("ffmpeg"), gunzipSync(Buffer.from(await r.arrayBuffer())));
+    const gz = await fetchRetry(`https://github.com/eugeneware/ffmpeg-static/releases/download/${tag}/ffmpeg-${plat}.gz`);
+    fs.writeFileSync(target("ffmpeg"), gunzipSync(gz));
     fs.chmodSync(target("ffmpeg"), 0o755);
   }
   // yt-dlp
@@ -133,7 +144,7 @@ if (placeholder) {
     fs.mkdirSync(cacheDir, { recursive: true });
     const tag = triple.includes("windows") ? "win_amd64" : triple.startsWith("aarch64-apple") ? "macosx_13_0_arm64"
       : triple.startsWith("x86_64-apple") ? "macosx_13_0_x86_64" : "manylinux_2_27_x86_64";
-    const meta = await (await fetch(`https://pypi.org/pypi/onnxruntime/${ORT_VERSION}/json`)).json();
+    const meta = JSON.parse((await fetchRetry(`https://pypi.org/pypi/onnxruntime/${ORT_VERSION}/json`)).toString());
     const wheel = meta.urls.find((u) => u.filename.includes("-cp312-") && u.filename.includes(tag));
     if (!wheel) throw new Error("onnxruntime wheel topilmadi: " + tag);
     const whl = path.join(cacheDir, "ort.whl");
