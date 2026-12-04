@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dublix — videolarni o'zbek tiliga avtomatik dublyaj qilish dasturi</title>
+<meta name="description" content="Dublix — YouTube va kompyuterdagi videolarni o'zbek tiliga avtomatik tarjima qilib, tabiiy ovoz bilan dublyaj qiladigan dastur. Fon musiqasi saqlanadi, ovoz vaqtga moslashadi. Windows va macOS uchun.">
+<meta name="keywords" content="o'zbekcha dublyaj, video tarjima, o'zbek tiliga tarjima, sun'iy intellekt ovoz, AI dublyaj, dublix, озвучка на узбекском, перевод видео на узбекский">
+<meta name="theme-color" content="#07070a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dublix">
+<meta property="og:title" content="Dublix — har qanday videoni o'zbek tilida gapirtiring">
+<meta property="og:description" content="Videoni tinglaydi, o'zbekchaga tarjima qiladi va tabiiy ovoz bilan qayta ovozlantiradi. Windows va macOS uchun.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect width='1024' height='1024' rx='228' fill='%23fff'/%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M296 260H476A252 252 0 0 1 476 764H296ZM386 350H476A162 162 0 0 1 476 674H386Z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Dublix","applicationCategory":"MultimediaApplication","operatingSystem":"Windows, macOS",
+"description":"Videolarni o'zbek tiliga avtomatik tarjima qilib, tabiiy ovoz bilan dublyaj qiladigan dastur.","inLanguage":["uz","ru"]}
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#07070a;--bg2:#0e0e13;--card:rgba(255,255,255,.035);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
+--fg:#f5f5f7;--fg2:#a1a1aa;--fg3:#6b6b76;--a1:#7c5cff;--a2:#22d3ee;--a3:#f472b6;--r:20px}
+html{scroll-behavior:smooth;overflow-x:clip}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+.grad{background:linear-gradient(100deg,var(--a1),var(--a2) 45%,var(--a3));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* header */
+header{position:fixed;inset:0 0 auto;z-index:50;transition:background .3s,border-color .3s;border-bottom:1px solid transparent}
+header.s{background:rgba(7,7,10,.72);backdrop-filter:blur(18px);border-color:var(--line)}
+.bar{display:flex;align-items:center;gap:32px;height:68px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;letter-spacing:-.02em}
+.logo i{width:30px;height:30px;border-radius:8px;background:#fff;display:grid;place-items:center}
+.logo i svg{width:18px;height:18px}
+nav{display:flex;gap:26px;font-size:14.5px;color:var(--fg2)}
+nav a:hover{color:var(--fg)}
+.right{margin-left:auto;display:flex;gap:10px;align-items:center}
+.lang{font-size:13px;color:var(--fg2);border:1px solid var(--line2);padding:7px 12px;border-radius:999px;cursor:pointer;background:none;font-family:inherit}
+.lang:hover{color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:9px;justify-content:center;padding:13px 22px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--line2);transition:transform .2s,box-shadow .2s,background .2s;cursor:pointer;font-family:inherit;color:var(--fg);background:rgba(255,255,255,.03)}
+.btn:hover{transform:translateY(-1px);background:rgba(255,255,255,.07)}
+.btn.w{background:#fff;color:#000;border-color:#fff}
+.btn.w:hover{box-shadow:0 10px 40px -8px rgba(124,92,255,.7)}
+.btn.sm{padding:9px 16px;font-size:14px}
+.btn svg{width:18px;height:18px}
+
+/* hero */
+.hero{position:relative;padding:168px 0 90px;text-align:center;overflow-x:clip}
+.orb{position:absolute;border-radius:50%;filter:blur(90px);opacity:.55;z-index:-1;animation:float 14s ease-in-out infinite}
+.o1{width:520px;height:520px;background:var(--a1);top:-140px;left:calc(50% - 520px)}
+.o2{width:440px;height:440px;background:var(--a2);top:-60px;left:calc(50% + 40px);animation-delay:-5s;opacity:.35}
+.o3{width:360px;height:360px;background:var(--a3);top:220px;left:calc(50% - 180px);animation-delay:-9s;opacity:.25}
+@keyframes float{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(40px,-30px) scale(1.08)}66%{transform:translate(-30px,20px) scale(.95)}}
+.grid-bg{position:absolute;inset:0;z-index:-1;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:64px 64px;mask:radial-gradient(ellipse 70% 60% at 50% 30%,#000 30%,transparent 75%);opacity:.5}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--fg2);border:1px solid var(--line2);background:rgba(255,255,255,.04);border-radius:999px;padding:6px 14px 6px 8px;margin-bottom:28px;backdrop-filter:blur(8px)}
+.pill b{background:linear-gradient(100deg,var(--a1),var(--a2));color:#fff;font-size:11px;padding:3px 8px;border-radius:999px;font-weight:600}
+h1{font-size:clamp(42px,7.2vw,88px);line-height:1;letter-spacing:-.045em;font-weight:800;max-width:980px;margin:0 auto}
+.lead{font-size:clamp(17px,2vw,20px);color:var(--fg2);max-width:640px;margin:26px auto 38px}
+.ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.hint{font-size:13px;color:var(--fg3);margin-top:18px}
+.hint a{color:var(--fg2);text-decoration:underline;text-underline-offset:3px}
+
+/* demo */
+.demo{position:relative;margin:76px auto 0;max-width:980px;border-radius:28px;padding:1px;background:linear-gradient(140deg,rgba(124,92,255,.6),rgba(255,255,255,.06) 40%,rgba(34,211,238,.5))}
+.demo-in{border-radius:27px;background:linear-gradient(180deg,#101018,#0a0a0f);padding:22px;text-align:left}
+.dtop{display:flex;align-items:center;gap:8px;margin-bottom:18px}
+.dot{width:11px;height:11px;border-radius:50%;background:#2a2a33}
+.dtitle{margin-left:12px;font-size:13px;color:var(--fg3)}
+.dgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
+.screen{aspect-ratio:16/9;border-radius:16px;background:radial-gradient(circle at 30% 30%,#2b2350,#0d0d14 70%);position:relative;overflow:hidden;border:1px solid var(--line)}
+.screen .sub{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(0,0,0,.65);padding:7px 14px;border-radius:8px;font-size:14px;width:max-content;max-width:90%;text-align:center;transition:opacity .4s}
+.play{position:absolute;inset:0;margin:auto;width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.12);backdrop-filter:blur(6px);display:grid;place-items:center;border:1px solid var(--line2)}
+.speaker{position:absolute;top:16px;left:16px;font-size:12px;background:rgba(0,0,0,.5);padding:5px 10px;border-radius:999px;color:var(--fg2);display:flex;gap:6px;align-items:center}
+.live{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 10px #22c55e;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.tracks{display:flex;flex-direction:column;gap:12px;justify-content:center}
+.trk{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.02)}
+.trk .h{display:flex;justify-content:space-between;font-size:12.5px;color:var(--fg2);margin-bottom:8px}
+.trk .h span:last-child{color:var(--fg3)}
+.bars{display:flex;align-items:center;gap:3px;height:34px}
+.bars i{flex:1;border-radius:3px;background:var(--fg3);height:20%;animation:wave 1.2s ease-in-out infinite}
+.trk.uz .bars i{background:linear-gradient(180deg,var(--a2),var(--a1))}
+.trk.bg .bars i{background:#3a3a45;animation-duration:2.4s}
+@keyframes wave{0%,100%{height:18%}50%{height:95%}}
+.prog{height:4px;border-radius:4px;background:var(--line);margin-top:4px;overflow:hidden}
+.prog b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--a1),var(--a2));animation:prog 6s linear infinite}
+@keyframes prog{to{width:100%}}
+
+/* langs marquee */
+.marq{margin-top:84px;border-block:1px solid var(--line);padding:22px 0;overflow:hidden;mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.marq .t{display:flex;gap:44px;width:max-content;animation:marq 38s linear infinite;color:var(--fg3);font-size:17px;font-weight:500}
+.marq .t span{display:flex;gap:10px;align-items:center;white-space:nowrap}
+.marq .t span:after{content:"→  O'zbekcha";color:var(--fg2)}
+@keyframes marq{to{transform:translateX(-50%)}}
+
+section{padding:120px 0}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--a2);text-align:center;margin-bottom:14px}
+h2{font-size:clamp(32px,4.6vw,56px);letter-spacing:-.035em;line-height:1.05;text-align:center;font-weight:800;max-width:820px;margin:0 auto}
+.sec-sub{text-align:center;color:var(--fg2);margin:18px auto 0;max-width:600px;font-size:17px}
+
+/* bento */
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-top:64px}
+.cell{grid-column:span 2;position:relative;border:1px solid var(--line);border-radius:var(--r);padding:30px;background:var(--card);overflow:hidden;transition:border-color .3s,transform .3s}
+.cell:hover{border-color:var(--line2);transform:translateY(-3px)}
+.cell.big{grid-column:span 3;min-height:260px}
+.cell:before{content:"";position:absolute;width:240px;height:240px;border-radius:50%;filter:blur(70px);opacity:0;transition:opacity .4s;background:var(--a1);top:-120px;right:-80px}
+.cell:hover:before{opacity:.35}
+.ic{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid var(--line2);margin-bottom:22px}
+.ic svg{width:22px;height:22px;stroke:var(--fg);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cell h3{font-size:20px;letter-spacing:-.02em;margin-bottom:10px}
+.cell p{color:var(--fg2);font-size:15.5px}
+.voices{display:flex;gap:8px;flex-wrap:wrap;margin-top:22px}
+.voices span{font-size:13px;border:1px solid var(--line2);border-radius:999px;padding:6px 12px 6px 8px;display:flex;align-items:center;gap:8px;color:var(--fg2)}
+.voices span i{width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,var(--a1),var(--a2))}
+.voices span:nth-child(2) i{background:linear-gradient(135deg,var(--a3),var(--a1))}
+.voices span:nth-child(3) i{background:linear-gradient(135deg,var(--a2),#22c55e)}
+.voices span:nth-child(4) i{background:linear-gradient(135deg,#f59e0b,var(--a3))}
+.srt{margin-top:20px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--fg2);border:1px dashed var(--line2);border-radius:12px;padding:12px 14px;line-height:1.7}
+.srt b{color:var(--a2);font-weight:500}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:64px;counter-reset:s}
+.step{border:1px solid var(--line);border-radius:var(--r);padding:30px;background:var(--card);position:relative}
+.step:before{counter-increment:s;content:"0" counter(s);font-size:54px;font-weight:800;letter-spacing:-.05em;line-height:1;display:block;margin-bottom:26px;background:linear-gradient(180deg,var(--fg),rgba(255,255,255,.1));-webkit-background-clip:text;background-clip:text;color:transparent}
+.step h3{font-size:19px;margin-bottom:8px}
+.step p{color:var(--fg2);font-size:15.5px}
+.step a{color:var(--fg);text-decoration:underline;text-underline-offset:3px}
+
+/* download */
+.dl{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:56px}
+.os{border:1px solid var(--line);border-radius:var(--r);padding:30px;background:var(--card);display:flex;flex-direction:column;gap:6px;transition:border-color .3s,transform .3s,background .3s}
+.os:hover{border-color:rgba(124,92,255,.6);transform:translateY(-3px);background:rgba(124,92,255,.06)}
+.os svg{width:34px;height:34px;fill:var(--fg);margin-bottom:18px}
+.os b{font-size:19px;letter-spacing:-.01em}
+.os span{color:var(--fg2);font-size:14.5px}
+.os em{font-style:normal;margin-top:18px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.os.rec{border-color:rgba(124,92,255,.55);box-shadow:0 0 0 4px rgba(124,92,255,.08)}
+.note{text-align:center;color:var(--fg3);font-size:13.5px;margin-top:24px}
+
+/* faq */
+.faq{max-width:780px;margin:56px auto 0}
+details{border-bottom:1px solid var(--line);padding:22px 4px}
+summary{cursor:pointer;font-weight:600;font-size:17px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--fg3);font-size:24px;line-height:1;transition:transform .3s}
+details[open] summary:after{transform:rotate(45deg)}
+details p{color:var(--fg2);margin-top:12px;font-size:15.5px}
+
+/* cta */
+.cta{position:relative;border-radius:32px;padding:80px 32px;text-align:center;overflow:hidden;border:1px solid var(--line2);background:radial-gradient(ellipse at top,rgba(124,92,255,.35),transparent 60%),radial-gradient(ellipse at bottom right,rgba(34,211,238,.2),transparent 55%),var(--bg2)}
+.cta h2{margin-bottom:16px}
+.cta .ctas{margin-top:34px}
+footer{border-top:1px solid var(--line);padding:44px 0;color:var(--fg3);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center}
+footer nav{font-size:14px}
+
+.rv{opacity:0;transform:translateY(24px);transition:opacity .8s ease,transform .8s ease}
+.rv.in{opacity:1;transform:none}
+@media(max-width:900px){nav{display:none}.dgrid{grid-template-columns:1fr}.bento{grid-template-columns:1fr}.cell,.cell.big{grid-column:auto}.steps,.dl{grid-template-columns:1fr}.hero{padding:130px 0 60px}section{padding:84px 0}.right .btn{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<header id="hdr"><div class="wrap bar">
+  <a class="logo" href="#"><i><svg viewBox="0 0 1024 1024"><path fill="#000" fill-rule="evenodd" d="M296 260H476A252 252 0 0 1 476 764H296ZM386 350H476A162 162 0 0 1 476 674H386Z"/></svg></i>Dublix</a>
+  <nav><a href="#features" data-t="n1">Imkoniyatlar</a><a href="#how" data-t="n2">Qanday ishlaydi</a><a href="#download" data-t="n3">Yuklab olish</a><a href="#faq" data-t="n4">Savollar</a></nav>
+  <div class="right">
+    <button class="lang" id="langBtn">Русский</button>
+    <a class="btn w sm" href="#download" data-t="dl">Yuklab olish</a>
+  </div>
+</div></header>
+
+<main>
+<div class="hero">
+  <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="grid-bg"></div>
+  <div class="wrap">
+    <div class="pill rv"><b>AI</b><span data-t="pill">Windows va macOS uchun dublyaj dasturi</span></div>
+    <h1 class="rv" data-h="h1">Har qanday videoni <span class="grad">o'zbek tilida</span> gapirtiring</h1>
+    <p class="lead rv" data-t="lead">Dublix videoni tinglaydi, o'zbekchaga tarjima qiladi va tabiiy ovoz bilan qayta ovozlantiradi. Fon musiqasi saqlanadi, har bir gap o'z vaqtiga tushadi.</p>
+    <div class="ctas rv">
+      <a class="btn w" id="heroDl" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg><span id="heroDlTxt" data-t="dl">Yuklab olish</span></a>
+      <a class="btn" href="https://t.me/dublix_uz_bot" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.9 4.3 18.6 19.9c-.2 1.1-.9 1.4-1.8.9l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.3-8.4c.4-.4-.1-.6-.6-.2L6 13.4l-5-1.6c-1.1-.3-1.1-1.1.2-1.6L20.6 2.8c.9-.3 1.7.2 1.3 1.5z"/></svg><span data-t="bot">Telegram bot</span></a>
+    </div>
+    <p class="hint rv"><span data-t="hint">Bepul sinab ko'rish mumkin</span> · <a href="https://t.me/+ZQJXvVtell8xNTQ6" target="_blank" rel="noopener" data-t="chan">Yangiliklar kanali</a></p>
+
+    <div class="demo rv"><div class="demo-in">
+      <div class="dtop"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dtitle">Dublix — travel_vlog.mp4</span></div>
+      <div class="dgrid">
+        <div class="screen">
+          <div class="speaker"><span class="live"></span><span data-t="spk">Dublyaj qilinmoqda</span></div>
+          <div class="play"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></div>
+          <div class="sub" id="sub">Bugun sizga shaharning eng go'zal joylarini ko'rsataman.</div>
+        </div>
+        <div class="tracks">
+          <div class="trk"><div class="h"><span>Original · English</span><span>00:42</span></div><div class="bars" data-n="38"></div></div>
+          <div class="trk uz"><div class="h"><span>Dublix · O'zbekcha</span><span>00:42</span></div><div class="bars" data-n="38"></div></div>
+          <div class="trk bg"><div class="h"><span data-t="bgm">Fon musiqasi</span><span data-t="kept">saqlandi</span></div><div class="bars" data-n="38"></div></div>
+          <div class="prog"><b></b></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div class="marq"><div class="t" id="marq"></div></div>
+</div>
+
+<section id="features"><div class="wrap">
+  <div class="eyebrow rv" data-t="e1">Imkoniyatlar</div>
+  <h2 class="rv" data-t="h2a">Professional dublyaj — bir necha tugma bilan</h2>
+  <p class="sec-sub rv" data-t="s2a">Studiya, aktyor va montajchi kerak emas. Dublix hammasini o'zi qiladi.</p>
+  <div class="bento">
+    <div class="cell big rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div>
+      <h3 data-t="f1">Tabiiy o'zbekcha ovoz</h3>
+      <p data-t="f1d">Zamonaviy sun'iy intellekt ovozlari odamdek gapiradi. Ovozni oldindan eshitib, videoga mosini tanlaysiz.</p>
+      <div class="voices"><span><i></i>Aziza</span><span><i></i>Jasur</span><span><i></i>Malika</span><span><i></i>Sardor</span></div>
+    </div>
+    <div class="cell big rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+      <h3 data-t="f2">Har kim o'z ovozida</h3>
+      <p data-t="f2d">Videoda bir necha kishi gapirsa, Dublix ularni ajratadi va har biriga alohida ovoz beradi. Suhbat, intervyu, film — hammasi tabiiy chiqadi.</p>
+    </div>
+    <div class="cell rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></div>
+      <h3 data-t="f3">Aqlli tarjima</h3>
+      <p data-t="f3d">Ma'noni saqlab, gap uzunligiga moslab tarjima qiladi. Xohlasangiz, tarjimani o'zingiz tahrirlaysiz.</p>
+    </div>
+    <div class="cell rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
+      <h3 data-t="f4">Vaqtga aniq moslash</h3>
+      <p data-t="f4d">Har bir gap original videodagi o'z joyiga tushadi. Ovoz shoshilmaydi va kechikmaydi.</p>
+    </div>
+    <div class="cell rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+      <h3 data-t="f5">Fon saqlanadi</h3>
+      <p data-t="f5d">Musiqa va atrof tovushlari ajratib olinadi va dublyajga qaytariladi. Video o'z ruhini yo'qotmaydi.</p>
+    </div>
+    <div class="cell big rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></div>
+      <h3 data-t="f6">O'zbekcha subtitr fayli</h3>
+      <p data-t="f6d">Dublyaj bilan birga tayyor subtitr (SRT) alohida fayl qilib beriladi. YouTube'ga yuklashga tayyor.</p>
+      <div class="srt"><b>1</b><br><b>00:00:04,120 --&gt; 00:00:07,480</b><br>Bugun sizga shaharning eng go'zal joylarini ko'rsataman.</div>
+    </div>
+    <div class="cell big rv">
+      <div class="ic"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div>
+      <h3 data-t="f7">Havola yoki fayl</h3>
+      <p data-t="f7d">YouTube va boshqa saytlardagi video havolasini qo'ying yoki kompyuterdagi MP4, MOV, MKV faylni tanlang. Uzun videolar ham bo'laklab qayta ishlanadi.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="how"><div class="wrap">
+  <div class="eyebrow rv" data-t="e2">Qanday ishlaydi</div>
+  <h2 class="rv" data-t="h2b">Uch qadamda tayyor</h2>
+  <div class="steps">
+    <div class="step rv"><h3 data-t="s1">Akkaunt oching</h3><p><span data-t="s1d">Telegram botimizda bir daqiqada ro'yxatdan o'ting:</span> <a href="https://t.me/dublix_uz_bot" target="_blank" rel="noopener">@dublix_uz_bot</a></p></div>
+    <div class="step rv"><h3 data-t="s2">Dasturni yuklab oling</h3><p data-t="s2d">Windows yoki Mac uchun versiyani o'rnating va bot bergan login bilan kiring.</p></div>
+    <div class="step rv"><h3 data-t="s3">Video qo'shing</h3><p data-t="s3d">Havola yoki faylni tashlang, ovozni tanlang. Dublix qolganini o'zi qiladi.</p></div>
+  </div>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <div class="eyebrow rv" data-t="e3">Yuklab olish</div>
+  <h2 class="rv" data-t="h2c">Kompyuteringizga mos versiyani tanlang</h2>
+  <p class="sec-sub rv"><span data-t="s2c">Hamma versiyalar bir xil imkoniyatlarga ega.</span> <span id="ver"></span></p>
+  <div class="dl">
+    <a class="os rv" id="os-windows" href="https://github.com/ammorbusy-create/dublix-releases/releases/latest" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24"><path d="M3 5.5 10.5 4.4v7.1H3zm8.5-1.2L21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zm8.5 0H21V21l-9.5-1.3z"/></svg>
+      <b>Windows</b><span data-t="w">Windows 10 va 11 · 64-bit</span><em><span data-t="dl">Yuklab olish</span> →</em></a>
+    <a class="os rv" id="os-mac-arm" href="https://github.com/ammorbusy-create/dublix-releases/releases/latest" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 4.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+      <b>macOS · Apple Silicon</b><span data-t="ma">M1, M2, M3, M4 protsessorli Mac</span><em><span data-t="dl">Yuklab olish</span> →</em></a>
+    <a class="os rv" id="os-mac-intel" href="https://github.com/ammorbusy-create/dublix-releases/releases/latest" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 4.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+      <b>macOS · Intel</b><span data-t="mi">Intel protsessorli Mac</span><em><span data-t="dl">Yuklab olish</span> →</em></a>
+  </div>
+  <p class="note" data-t="macnote">Mac'da birinchi ochishda: ilovani o'ng tugma bilan bosing → «Open».</p>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <div class="eyebrow rv" data-t="e4">Savollar</div>
+  <h2 class="rv" data-t="h2d">Ko'p beriladigan savollar</h2>
+  <div class="faq" id="faqList"></div>
+</div></section>
+
+<section style="padding-top:20px"><div class="wrap">
+  <div class="cta rv">
+    <h2 data-t="h2e">Videolaringizni o'zbek tilida gapirtirishni bugun boshlang</h2>
+    <p class="sec-sub" data-t="s2e">Akkaunt oching, bepul sinab ko'ring va yangiliklardan xabardor bo'ling.</p>
+    <div class="ctas">
+      <a class="btn w" href="https://t.me/dublix_uz_bot" target="_blank" rel="noopener" data-t="bot2">Botga o'tish</a>
+      <a class="btn" href="https://t.me/+ZQJXvVtell8xNTQ6" target="_blank" rel="noopener" data-t="chan2">Telegram kanal</a>
+    </div>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <span>© <span id="yr"></span> Dublix — <span data-t="foot">videolarni o'zbek tiliga dublyaj qilish dasturi</span></span>
+  <nav><a href="https://t.me/dublix_uz_bot" target="_blank" rel="noopener">Bot</a> &nbsp;·&nbsp; <a href="https://t.me/+ZQJXvVtell8xNTQ6" target="_blank" rel="noopener" data-t="chan3">Kanal</a> &nbsp;·&nbsp; <a href="#download" data-t="dl">Yuklab olish</a></nav>
+</div></footer>
+
+<script>
+const RELEASES = "ammorbusy-create/dublix-releases";
+const L = {
+ ru:{n1:"Возможности",n2:"Как это работает",n3:"Скачать",n4:"Вопросы",dl:"Скачать",pill:"Программа дубляжа для Windows и macOS",
+  h1:'Любое видео — <span class="grad">на узбекском языке</span>',
+  lead:"Dublix слушает видео, переводит на узбекский и озвучивает естественным голосом. Музыка сохраняется, каждая фраза попадает в своё время.",
+  bot:"Telegram-бот",hint:"Можно попробовать бесплатно",chan:"Канал новостей",spk:"Идёт дубляж",bgm:"Фоновая музыка",kept:"сохранена",
+  e1:"Возможности",h2a:"Профессиональный дубляж — в пару кликов",s2a:"Не нужны студия, актёры и монтажёр. Dublix делает всё сам.",
+  f1:"Естественный узбекский голос",f1d:"Современные ИИ-голоса звучат как живой человек. Прослушайте и выберите подходящий.",
+  f2:"Каждому свой голос",f2d:"Если в видео говорят несколько человек, Dublix их различит и даст каждому свой голос. Интервью, диалоги, фильмы — всё звучит естественно.",
+  f3:"Умный перевод",f3d:"Сохраняет смысл и подгоняет длину фраз. При желании перевод можно отредактировать.",
+  f4:"Точно по времени",f4d:"Каждая фраза ложится на своё место в оригинале — без спешки и задержек.",
+  f5:"Фон сохраняется",f5d:"Музыка и окружающие звуки отделяются и возвращаются в дубляж.",
+  f6:"Файл узбекских субтитров",f6d:"Вместе с дубляжем вы получаете готовые субтитры (SRT) отдельным файлом.",
+  f7:"Ссылка или файл",f7d:"Вставьте ссылку YouTube и других сайтов или выберите файл MP4, MOV, MKV. Длинные видео обрабатываются частями.",
+  e2:"Как это работает",h2b:"Три шага до результата",s1:"Создайте аккаунт",s1d:"Зарегистрируйтесь в нашем Telegram-боте за минуту:",
+  s2:"Скачайте программу",s2d:"Установите версию для Windows или Mac и войдите с логином из бота.",s3:"Добавьте видео",s3d:"Вставьте ссылку или файл, выберите голос. Остальное Dublix сделает сам.",
+  e3:"Скачать",h2c:"Выберите версию для своего компьютера",s2c:"Все версии имеют одинаковые возможности.",
+  w:"Windows 10 и 11 · 64-bit",ma:"Mac на M1, M2, M3, M4",mi:"Mac на процессоре Intel",macnote:"Первый запуск на Mac: правый клик по приложению → «Open».",
+  e4:"Вопросы",h2d:"Частые вопросы",h2e:"Начните озвучивать видео на узбекском уже сегодня",s2e:"Создайте аккаунт, попробуйте бесплатно и следите за новостями.",
+  bot2:"Перейти в бот",chan2:"Telegram-канал",chan3:"Канал",foot:"программа для дубляжа видео на узбекский язык",ver:"Версия",
+  faq:[["С каких языков переводит Dublix?","С английского, русского, турецкого, корейского, китайского, арабского, немецкого и многих других — на узбекский."],
+   ["С какими видео работает?","Со ссылками YouTube и других сайтов, а также с файлами MP4, MOV, MKV на компьютере."],
+   ["Можно попробовать бесплатно?","Да. Создайте аккаунт в Telegram-боте и запросите бесплатный тест."],
+   ["Нужен мощный компьютер?","Нет. Основная работа выполняется в облачных сервисах — подойдёт обычный ноутбук."],
+   ["Как получить доступ?","Всё — регистрация, подписка и поддержка — через наш Telegram-бот."]],
+  langs:["English","Русский","Türkçe","한국어","中文","العربية","Deutsch","Español","Français","日本語","Italiano","Português"], arrow:"→  Узбекский"},
+ uz:{faq:[["Dublix qaysi tillardan tarjima qiladi?","Ingliz, rus, turk, koreys, xitoy, arab, nemis va boshqa ko'plab tillardan o'zbek tiliga."],
+   ["Qanday videolar bilan ishlaydi?","YouTube va boshqa saytlardagi havolalar hamda kompyuterdagi MP4, MOV, MKV fayllar bilan."],
+   ["Bepul sinab ko'rsa bo'ladimi?","Ha. Telegram botimizda akkaunt oching va bepul sinovni so'rang."],
+   ["Kompyuter kuchli bo'lishi kerakmi?","Yo'q. Asosiy ish bulutli xizmatlarda bajariladi, oddiy noutbuk ham yetarli."],
+   ["Qanday qilib foydalanish mumkin?","Ro'yxatdan o'tish, obuna va yordam — hammasi Telegram botimiz orqali."]],
+  langs:["English","Русский","Türkçe","한국어","中文","العربية","Deutsch","Español","Français","日本語","Italiano","Português"], arrow:"→  O'zbekcha", ver:"Versiya"}
+};
+// boshlang'ich (o'zbekcha) matnlarni saqlab qo'yamiz
+const UZ = {}; document.querySelectorAll("[data-t]").forEach(e => UZ[e.dataset.t] = e.textContent);
+UZ.h1 = document.querySelector("[data-h]").innerHTML;
+let lang = (localStorage.getItem("lang") || (navigator.language || "").slice(0,2)) === "ru" ? "ru" : "uz";
+let ver = "";
+
+function apply(){
+  const d = lang === "ru" ? L.ru : UZ;
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(e => { if (d[e.dataset.t]) e.textContent = d[e.dataset.t]; });
+  document.querySelector("[data-h]").innerHTML = d.h1;
+  document.getElementById("langBtn").textContent = lang === "ru" ? "O'zbekcha" : "Русский";
+  document.getElementById("faqList").innerHTML = L[lang].faq.map(([q,a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("");
+  const one = L[lang].langs.map(x => `<span>${x}</span>`).join("");
+  const m = document.getElementById("marq"); m.innerHTML = one + one;
+  document.querySelector("style#arr")?.remove();
+  const st = document.createElement("style"); st.id = "arr"; st.textContent = `.marq .t span:after{content:"${L[lang].arrow}"}`; document.head.appendChild(st);
+  document.getElementById("ver").textContent = ver ? `${L[lang].ver} ${ver}` : "";
+  detect();
+}
+document.getElementById("langBtn").onclick = () => { lang = lang === "ru" ? "uz" : "ru"; localStorage.setItem("lang", lang); apply(); };
+
+// to'lqin ustunlari
+document.querySelectorAll(".bars").forEach(b => { for (let i = 0; i < +b.dataset.n; i++) { const s = document.createElement("i"); s.style.animationDelay = (-Math.random()*1.2).toFixed(2)+"s"; b.appendChild(s); } });
+// subtitr almashadi
+const subs = ["Bugun sizga shaharning eng go'zal joylarini ko'rsataman.","Bu yerdagi bozor yuz yildan beri ishlaydi.","Keling, avval mahalliy taomlarni tatib ko'ramiz."];
+let si = 0; setInterval(() => { const s = document.getElementById("sub"); s.style.opacity = 0; setTimeout(() => { si = (si+1) % subs.length; s.textContent = subs[si]; s.style.opacity = 1; }, 400); }, 3200);
+
+// kompyuterni aniqlash
+function detectOS(){
+  const ua = navigator.userAgent;
+  if (/Mac/.test(ua)) { try { const g = document.createElement("canvas").getContext("webgl"); const r = g.getParameter(g.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL); if (/Intel/.test(r)) return "mac-intel"; } catch(e){} return "mac-arm"; }
+  if (/Win/.test(ua)) return "windows";
+  return null;
+}
+function detect(){
+  const os = detectOS(); if (!os) return;
+  document.querySelectorAll(".os").forEach(x => x.classList.remove("rec"));
+  const card = document.getElementById("os-" + os); card.classList.add("rec");
+  const name = {windows:"Windows", "mac-arm":"Mac (Apple Silicon)", "mac-intel":"Mac (Intel)"}[os];
+  document.getElementById("heroDlTxt").textContent = (lang === "ru" ? "Скачать для " : "") + name + (lang === "ru" ? "" : " uchun yuklab olish");
+  document.getElementById("heroDl").href = card.href;
+}
+// GitHub'dan oxirgi versiya fayllari (to'g'ridan-to'g'ri yuklab olish havolalari)
+fetch(`https://api.github.com/repos/${RELEASES}/releases/latest`).then(r => r.ok ? r.json() : null).then(j => {
+  if (!j) return;
+  ver = (j.tag_name || "").replace(/^v/, "");
+  for (const a of j.assets || []) {
+    const k = a.name.endsWith(".exe") ? "windows" : a.name.endsWith("aarch64.dmg") ? "mac-arm" : a.name.endsWith("x64.dmg") ? "mac-intel" : null;
+    if (k) document.getElementById("os-" + k).href = a.browser_download_url;
+  }
+  apply();
+}).catch(() => {});
+
+// header va paydo bo'lish animatsiyasi
+const hdr = document.getElementById("hdr");
+addEventListener("scroll", () => hdr.classList.toggle("s", scrollY > 10), {passive:true});
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), {threshold:.12});
+document.querySelectorAll(".rv").forEach(e => io.observe(e));
+document.getElementById("yr").textContent = new Date().getFullYear();
+apply();
+</script>
+</body>
+</html>
