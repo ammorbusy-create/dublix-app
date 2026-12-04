@@ -1,4 +1,5 @@
-## 🆕 Yangi (v0.2.4)
+## 🆕 Yangi (v0.2.5)
+- Server bilan aloqa uzilib-uzilib ishlaganda ilova qayta urinadi; dublyaj "Serverga ulanib bo‘lmadi" deb to‘xtamaydi.
 - VPN yoki tizim proksi ishlatilgan kompyuterlarda "Internet yo‘q" xatosi tuzatildi.
 - **Har bir bosqich uchun xizmat tanlash:** SRT, tarjima va ovoz — Google AI Studio, ElevenLabs, fal.ai, DeepSeek yoki Replicate.
 - **Bepul lokal SRT:** Whisper large-v3 kompyuterda ishlaydi (model ~1 GB, bir marta yuklanadi).

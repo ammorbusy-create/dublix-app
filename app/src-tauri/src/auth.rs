@@ -93,10 +93,27 @@ pub struct SubStatus {
 
 fn http() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(8))
         .user_agent(concat!("Dublix/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("http")
+}
+
+/// Server ba'zan tarmoqda uzilib qoladi (provayder) — 4 martagacha qayta urinamiz (1, 3, 6 s kutib).
+async fn send_retry(make: impl Fn() -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
+    let mut last = None;
+    for (i, wait) in [0u64, 1, 3, 6].iter().enumerate() {
+        if *wait > 0 {
+            tokio::time::sleep(Duration::from_secs(*wait)).await;
+        }
+        match make().send().await {
+            Ok(r) if r.status().as_u16() >= 500 && i < 3 => last = Some(anyhow!("SERVER_ERROR")),
+            Ok(r) => return Ok(r),
+            Err(_) => last = Some(anyhow!("OFFLINE")),
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow!("OFFLINE")))
 }
 
 fn api(path: &str) -> String {
@@ -108,12 +125,9 @@ fn api(path: &str) -> String {
 }
 
 pub async fn login(username: &str, password: &str, device: &str) -> Result<(String, SubStatus)> {
-    let r = http()
-        .post(api("/api/login"))
-        .json(&json!({"username": username, "password": password, "device_id": device}))
-        .send()
-        .await
-        .map_err(|_| anyhow!("OFFLINE"))?;
+    let c = http();
+    let body = json!({"username": username, "password": password, "device_id": device});
+    let r = send_retry(|| c.post(api("/api/login")).json(&body)).await?;
     let code = r.status().as_u16();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     match code {
@@ -141,13 +155,8 @@ pub async fn login(username: &str, password: &str, device: &str) -> Result<(Stri
 
 /// Dublyajni boshlashdan oldin har safar chaqiriladi. Internet bo'lmasa — ruxsat yo'q.
 pub async fn check(token: &str, device: &str) -> Result<SubStatus> {
-    let r = http()
-        .post(api("/api/check"))
-        .bearer_auth(token)
-        .header("X-Device-Id", device)
-        .send()
-        .await
-        .map_err(|_| anyhow!("OFFLINE"))?;
+    let c = http();
+    let r = send_retry(|| c.post(api("/api/check")).bearer_auth(token).header("X-Device-Id", device)).await?;
     let code = r.status().as_u16();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     if code == 401 {

@@ -105,7 +105,10 @@ fn engines_for(app: &AppHandle, st: &AppState) -> R<Engines> {
 pub async fn auth_status(st: State<'_, AppState>) -> R<Value> {
     let Some(token) = st.secrets.get("session") else { return Ok(json!({"logged_in": false})) };
     match auth::check(&token, &auth::device_id(&st.base)).await {
-        Ok(s) => Ok(json!({"logged_in": true, "sub": s})),
+        Ok(s) => {
+            st.secrets.set("last_check", &json!({"at": chrono_now(), "sub": s}).to_string());
+            Ok(json!({"logged_in": true, "sub": s}))
+        }
         Err(err) if err.to_string() == "SESSION_EXPIRED" => {
             st.secrets.delete("session");
             Ok(json!({"logged_in": false}))
@@ -120,6 +123,7 @@ pub async fn login(st: State<'_, AppState>, username: String, password: String) 
     let dev = auth::device_id(&st.base);
     let (token, sub) = auth::login(username.trim(), &password, &dev).await.map_err(e)?;
     st.secrets.set("session", &token);
+    st.secrets.set("last_check", &json!({"at": chrono_now(), "sub": sub}).to_string());
     let u = sub.username.clone().unwrap_or_else(|| username.trim().to_string());
     st.secrets.set("username", &u);
     migrate_legacy(&st, &u);
@@ -137,6 +141,7 @@ pub async fn logout(st: State<'_, AppState>) -> R<()> {
     }
     st.secrets.delete("session");
     st.secrets.delete("username");
+    st.secrets.delete("last_check");
     Ok(())
 }
 
@@ -340,12 +345,27 @@ fn chrono_now() -> i64 {
 pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
     let ub = user_base(&st)?;
     let token = st.secrets.get("session").ok_or("SESSION_EXPIRED")?;
-    let sub = auth::check(&token, &auth::device_id(&ub)).await.map_err(|x| {
-        if x.to_string() == "SESSION_EXPIRED" {
-            st.secrets.delete("session");
+    let sub = match auth::check(&token, &auth::device_id(&ub)).await {
+        Ok(s) => {
+            // oxirgi muvaffaqiyatli tekshiruv (tarmoq vaqtincha uzilganda qisqa muddat ishlatiladi)
+            st.secrets.set("last_check", &json!({"at": chrono_now(), "sub": s}).to_string());
+            s
         }
-        e(x)
-    })?;
+        Err(x) if x.to_string() == "OFFLINE" => {
+            let cached = st.secrets.get("last_check").and_then(|v| serde_json::from_str::<Value>(&v).ok()).and_then(|v| {
+                let at = v.get("at")?.as_i64()?;
+                let s: auth::SubStatus = serde_json::from_value(v.get("sub")?.clone()).ok()?;
+                (chrono_now() - at < 30 * 60 && s.allowed && s.expires_at > chrono_now()).then_some(s)
+            });
+            cached.ok_or_else(|| e(x))?
+        }
+        Err(x) => {
+            if x.to_string() == "SESSION_EXPIRED" {
+                st.secrets.delete("session");
+            }
+            return Err(e(x));
+        }
+    };
     if !sub.allowed {
         return Err(format!("SUB_{}", sub.reason.unwrap_or_else(|| "expired".into()).to_uppercase()));
     }
