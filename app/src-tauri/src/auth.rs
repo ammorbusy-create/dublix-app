@@ -100,34 +100,56 @@ fn http() -> reqwest::Client {
         .expect("http")
 }
 
-/// Server ba'zan tarmoqda uzilib qoladi (provayder) — 4 martagacha qayta urinamiz (1, 3, 6 s kutib).
-async fn send_retry(make: impl Fn() -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
+/// Server manzillari (vergul bilan bir nechta bo'lishi mumkin: asosiy domen, keyin zaxira).
+fn bases() -> Vec<String> {
+    #[cfg(debug_assertions)]
+    if let Ok(b) = std::env::var("DUBLIX_API_BASE_OVERRIDE") {
+        return b.split(',').map(|x| x.trim().trim_end_matches('/').to_string()).filter(|x| !x.is_empty()).collect();
+    }
+    config::API_BASE.split(',').map(|x| x.trim().trim_end_matches('/').to_string()).filter(|x| !x.is_empty()).collect()
+}
+
+/// Oxirgi marta ishlagan manzil — keyingi so'rovlar undan boshlanadi.
+static GOOD_BASE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Provayder ba'zan bitta manzilni uzib qo'yadi — har urinishda keyingi manzilga o'tamiz,
+/// 4 aylanagacha qayta urinamiz (1, 3, 6 s kutib).
+async fn send_retry(path: &str, make: impl Fn(String) -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
+    use std::sync::atomic::Ordering;
+    let list = bases();
+    let n = list.len().max(1);
+    let start = GOOD_BASE.load(Ordering::Relaxed) % n;
     let mut last = None;
-    for (i, wait) in [0u64, 1, 3, 6].iter().enumerate() {
+    for (round, wait) in [0u64, 1, 3, 6].iter().enumerate() {
         if *wait > 0 {
             tokio::time::sleep(Duration::from_secs(*wait)).await;
         }
-        match make().send().await {
-            Ok(r) if r.status().as_u16() >= 500 && i < 3 => last = Some(anyhow!("SERVER_ERROR")),
-            Ok(r) => return Ok(r),
-            Err(_) => last = Some(anyhow!("OFFLINE")),
+        for k in 0..n {
+            let idx = (start + k) % n;
+            let url = format!("{}{path}", list.get(idx).map(String::as_str).unwrap_or(""));
+            match make(url).send().await {
+                Ok(r) if r.status().as_u16() >= 500 && round < 3 => last = Some(anyhow!("SERVER_ERROR")),
+                Ok(r) => {
+                    GOOD_BASE.store(idx, Ordering::Relaxed);
+                    return Ok(r);
+                }
+                Err(_) => last = Some(anyhow!("OFFLINE")),
+            }
         }
     }
     Err(last.unwrap_or_else(|| anyhow!("OFFLINE")))
 }
 
 fn api(path: &str) -> String {
-    #[cfg(debug_assertions)]
-    if let Ok(b) = std::env::var("DUBLIX_API_BASE_OVERRIDE") {
-        return format!("{}{path}", b.trim_end_matches('/'));
-    }
-    format!("{}{path}", config::API_BASE.trim_end_matches('/'))
+    let list = bases();
+    let i = GOOD_BASE.load(std::sync::atomic::Ordering::Relaxed) % list.len().max(1);
+    format!("{}{path}", list.get(i).map(String::as_str).unwrap_or(""))
 }
 
 pub async fn login(username: &str, password: &str, device: &str) -> Result<(String, SubStatus)> {
     let c = http();
     let body = json!({"username": username, "password": password, "device_id": device});
-    let r = send_retry(|| c.post(api("/api/login")).json(&body)).await?;
+    let r = send_retry("/api/login", |u| c.post(u).json(&body)).await?;
     let code = r.status().as_u16();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     match code {
@@ -156,7 +178,7 @@ pub async fn login(username: &str, password: &str, device: &str) -> Result<(Stri
 /// Dublyajni boshlashdan oldin har safar chaqiriladi. Internet bo'lmasa — ruxsat yo'q.
 pub async fn check(token: &str, device: &str) -> Result<SubStatus> {
     let c = http();
-    let r = send_retry(|| c.post(api("/api/check")).bearer_auth(token).header("X-Device-Id", device)).await?;
+    let r = send_retry("/api/check", |u| c.post(u).bearer_auth(token).header("X-Device-Id", device)).await?;
     let code = r.status().as_u16();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     if code == 401 {
