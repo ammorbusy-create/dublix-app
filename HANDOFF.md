@@ -11,8 +11,7 @@ Dizayn: oq-qora, minimal (ElevenLabs uslubida, lekin nusxa emas), interfeys till
 - Kod (private): `engineerammor/dublix`
 - Yuklab olish (public): `engineerammor/dublix-releases` → **https://github.com/engineerammor/dublix-releases/releases/latest**
 - Server (bot + API + baza): **https://ammorby.pythonanywhere.com** (`server/`, PythonAnywhere) — asosiy.
-  Zaxira manzil: https://dublix-api.dublix.workers.dev — `cloud/src/proxy.js` faqat /api/* ni PythonAnywhere'ga uzatadi (RELAY_KEY bilan).
-  Ilova ikkala manzilni navbat bilan sinaydi (config.rs: vergul bilan). `cloud/src/index.js` (D1 versiyasi) — arxiv.
+  Cloudflare ishlatilmaydi; `cloud/src/index.js` (D1 versiyasi) — arxiv.
 - Telegram bot: **@dublix_uz_bot** · Yangiliklar kanali: https://t.me/+ZQJXvVtell8xNTQ6
 - Joriy versiya: **v0.2.3** (Cloudflare server)
 
