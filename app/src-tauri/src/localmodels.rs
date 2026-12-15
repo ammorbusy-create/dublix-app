@@ -1,0 +1,455 @@
+//! "Modellar" bo'limi: kompyuterga o'rnatiladigan modellar ro'yxati, holati, yuklab olish/o'chirish va tezlik o'lchash.
+//! Hamma model foydalanuvchining o'z kompyuterida ishlaydi (API kaliti kerak emas).
+use crate::{diarize, dl, whisper, worker};
+use anyhow::{anyhow, bail, Context, Result};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+pub const UV_VERSION: &str = "0.11.32";
+pub const TORCH: &str = "2.6.0";
+pub const CHATTERBOX: &str = "0.1.7";
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ModelInfo {
+    pub id: &'static str,
+    /// "stt" | "diar" | "engine" | "tts" | "vc"
+    pub kind: &'static str,
+    /// yuklab olinadigan hajm (MB, taxminan)
+    pub size_mb: u32,
+    /// Dvigatel (PyTorch) kerakmi
+    pub needs_engine: bool,
+    /// ishlash uchun internet kerakmi (Edge TTS)
+    pub online: bool,
+    /// yuklab olish kerak emas (ilova ichida yoki internet orqali)
+    pub builtin: bool,
+    /// taxminiy tezlik: ishlash vaqti / audio uzunligi (RTF). CPU va GPU uchun.
+    pub rtf_cpu: f32,
+    pub rtf_gpu: f32,
+    pub recommended: bool,
+}
+
+pub const MODELS: &[ModelInfo] = &[
+    ModelInfo { id: "whisper", kind: "stt", size_mb: 1080, needs_engine: false, online: false, builtin: false, rtf_cpu: 0.5, rtf_gpu: 0.15, recommended: true },
+    ModelInfo { id: "diarization", kind: "diar", size_mb: 90, needs_engine: false, online: false, builtin: false, rtf_cpu: 0.1, rtf_gpu: 0.1, recommended: true },
+    ModelInfo { id: "edge", kind: "tts", size_mb: 0, needs_engine: false, online: true, builtin: true, rtf_cpu: 0.1, rtf_gpu: 0.1, recommended: true },
+    ModelInfo { id: "engine", kind: "engine", size_mb: 1700, needs_engine: false, online: false, builtin: false, rtf_cpu: 0.0, rtf_gpu: 0.0, recommended: false },
+    ModelInfo { id: "chatterbox-multi", kind: "tts", size_mb: 3200, needs_engine: true, online: false, builtin: false, rtf_cpu: 6.0, rtf_gpu: 0.4, recommended: false },
+    ModelInfo { id: "chatterbox-vc", kind: "vc", size_mb: 1100, needs_engine: true, online: false, builtin: false, rtf_cpu: 1.5, rtf_gpu: 0.1, recommended: false },
+];
+
+pub fn info(id: &str) -> Option<&'static ModelInfo> {
+    MODELS.iter().find(|m| m.id == id)
+}
+
+pub fn engine_dir(models_dir: &Path) -> PathBuf {
+    models_dir.join("engine")
+}
+fn marker(models_dir: &Path, id: &str) -> PathBuf {
+    engine_dir(models_dir).join("ok").join(id)
+}
+
+pub fn installed(models_dir: &Path, id: &str) -> bool {
+    match id {
+        "whisper" => whisper::model_ready(models_dir),
+        "diarization" => diarize::ready(models_dir),
+        "edge" => true,
+        "engine" => marker(models_dir, "engine").exists() && worker::python(&engine_dir(models_dir)).exists(),
+        "chatterbox-multi" | "chatterbox-vc" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
+        _ => false,
+    }
+}
+
+/// Dvigatel qaysi qurilmada ishlaydi ("cuda" | "mps" | "cpu"), o'rnatishda yozib qo'yiladi.
+pub fn engine_device(models_dir: &Path) -> Option<String> {
+    let v: Value = serde_json::from_slice(&std::fs::read(marker(models_dir, "engine")).ok()?).ok()?;
+    v.get("device").and_then(Value::as_str).map(String::from)
+}
+
+fn bench_file(models_dir: &Path) -> PathBuf {
+    models_dir.join("benchmark.json")
+}
+pub fn bench_results(models_dir: &Path) -> Value {
+    std::fs::read(bench_file(models_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}))
+}
+
+pub fn status(models_dir: &Path) -> Value {
+    let bench = bench_results(models_dir);
+    json!({
+        "models": MODELS.iter().map(|m| {
+            let mut v = serde_json::to_value(m).unwrap();
+            if m.id == "engine" && gpu_hint() == "nvidia" {
+                v["size_mb"] = json!(4500); // CUDA'li PyTorch kattaroq
+            }
+            v["installed"] = json!(installed(models_dir, m.id));
+            v["bench"] = bench.get(m.id).cloned().unwrap_or(Value::Null);
+            v
+        }).collect::<Vec<_>>(),
+        "device": engine_device(models_dir),
+        "gpu": gpu_hint(),
+        "bench": bench,
+    })
+}
+
+/// Kompyuterda NVIDIA GPU bormi (nvidia-smi) yoki Apple Silicon.
+pub fn gpu_hint() -> &'static str {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return "apple";
+    }
+    static NV: once_cell::sync::Lazy<bool> = once_cell::sync::Lazy::new(|| {
+        let mut c = std::process::Command::new("nvidia-smi");
+        c.arg("-L").stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0800_0000);
+        }
+        c.status().map(|s| s.success()).unwrap_or(false)
+    });
+    if *NV { "nvidia" } else { "none" }
+}
+
+/// Yuklash jarayoni haqida xabar: (qadam matni, yuklangan bayt, jami bayt)
+pub type Progress = Arc<dyn Fn(&str, u64, u64) + Send + Sync>;
+
+pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<AtomicBool>, p: Progress) -> Result<()> {
+    std::fs::create_dir_all(models_dir)?;
+    match id {
+        "whisper" => {
+            let pp = p.clone();
+            whisper::download_model(models_dir, cancel, move |d, t| pp("download", d, t)).await
+        }
+        "diarization" => install_diarization(models_dir, cancel, p).await,
+        "engine" => install_engine(models_dir, cancel, p).await,
+        "chatterbox-multi" | "chatterbox-vc" => {
+            if !installed(models_dir, "engine") {
+                install_engine(models_dir, cancel.clone(), p.clone()).await?;
+            }
+            let w = worker::Worker::new(engine_dir(models_dir), res_dir.join("worker").join("dublix_worker.py"));
+            p("fetch", 0, 0);
+            let pp = p.clone();
+            let r = w.call(json!({"cmd": "fetch", "model": id}), Some(cancel), move |x, _| pp("fetch", (x * 1000.0) as u64, 1000)).await;
+            w.stop().await;
+            r?;
+            std::fs::create_dir_all(marker(models_dir, id).parent().unwrap())?;
+            std::fs::write(marker(models_dir, id), b"ok")?;
+            Ok(())
+        }
+        "edge" => Ok(()),
+        _ => bail!("BAD_MODEL"),
+    }
+}
+
+pub fn remove(models_dir: &Path, id: &str) -> Result<()> {
+    match id {
+        "whisper" => {
+            let _ = std::fs::remove_file(whisper::model_path(models_dir));
+        }
+        "diarization" => {
+            let _ = std::fs::remove_dir_all(diarize::dir(models_dir));
+        }
+        "engine" => {
+            // Dvigatelsiz Chatterbox ishlamaydi — hammasi birga o'chadi
+            std::fs::remove_dir_all(engine_dir(models_dir)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
+        }
+        "chatterbox-multi" | "chatterbox-vc" => {
+            let _ = std::fs::remove_file(marker(models_dir, id));
+            // ikkalasi ham bitta Hugging Face omborida; ikkalasi o'chsa — fayllar ham o'chiriladi
+            if !marker(models_dir, "chatterbox-multi").exists() && !marker(models_dir, "chatterbox-vc").exists() {
+                let _ = std::fs::remove_dir_all(engine_dir(models_dir).join("hf").join("hub").join("models--ResembleAI--chatterbox"));
+            }
+        }
+        _ => bail!("BAD_MODEL"),
+    }
+    let mut b = bench_results(models_dir);
+    if let Some(o) = b.as_object_mut() {
+        o.remove(id);
+        let _ = std::fs::write(bench_file(models_dir), serde_json::to_vec(&b)?);
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ diarizatsiya
+async fn install_diarization(models_dir: &Path, cancel: Arc<AtomicBool>, p: Progress) -> Result<()> {
+    let d = diarize::dir(models_dir);
+    std::fs::create_dir_all(&d)?;
+    let url = diarize::sherpa_archive().ok_or_else(|| anyhow!("Bu kompyuter turi uchun diarizatsiya dasturi yo'q"))?;
+    if diarize::binary(models_dir).is_none() {
+        let arch = d.join("sherpa.tar.bz2");
+        let pp = p.clone();
+        dl::download(&url, &arch, 5_000_000, cancel.clone(), move |a, b| pp("download", a, b)).await?;
+        p("extract", 0, 0);
+        let (a2, out) = (arch.clone(), d.join("sherpa"));
+        tokio::task::spawn_blocking(move || extract_tar_bz2(&a2, &out, None)).await??;
+        let _ = std::fs::remove_file(&arch);
+        #[cfg(unix)]
+        if let Some(b) = diarize::binary(models_dir) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    if !diarize::seg_model(models_dir).exists() {
+        let arch = d.join("seg.tar.bz2");
+        let pp = p.clone();
+        dl::download(diarize::SEG_URL, &arch, 1_000_000, cancel.clone(), move |a, b| pp("download", a, b)).await?;
+        let (a2, dest) = (arch.clone(), diarize::seg_model(models_dir));
+        tokio::task::spawn_blocking(move || extract_tar_bz2(&a2, dest.parent().unwrap(), Some(("model.onnx", dest.clone())))).await??;
+        let _ = std::fs::remove_file(&arch);
+    }
+    if !diarize::emb_model(models_dir).exists() {
+        let pp = p.clone();
+        dl::download(diarize::EMB_URL, &diarize::emb_model(models_dir), 10_000_000, cancel, move |a, b| pp("download", a, b)).await?;
+    }
+    if !diarize::ready(models_dir) {
+        bail!("diarizatsiya fayllari to'liq emas");
+    }
+    Ok(())
+}
+
+/// .tar.bz2 ni ochadi. `only = Some((fayl_nomi, joy))` bo'lsa — faqat shu nomdagi faylni `joy` ga yozadi.
+pub fn extract_tar_bz2(arch: &Path, out: &Path, only: Option<(&str, PathBuf)>) -> Result<()> {
+    let f = std::fs::File::open(arch)?;
+    let mut t = tar::Archive::new(bzip2::read::BzDecoder::new(f));
+    std::fs::create_dir_all(out)?;
+    match only {
+        None => t.unpack(out)?,
+        Some((name, dest)) => {
+            for e in t.entries()? {
+                let mut e = e?;
+                let path = e.path()?.to_path_buf();
+                if path.file_name().and_then(|n| n.to_str()) == Some(name) {
+                    e.unpack(&dest)?;
+                    return Ok(());
+                }
+            }
+            bail!("arxivda {name} yo'q");
+        }
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Dvigatel (Python + PyTorch)
+fn uv_asset() -> Option<&'static str> {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("uv-aarch64-apple-darwin.tar.gz")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("uv-x86_64-apple-darwin.tar.gz")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("uv-x86_64-pc-windows-msvc.zip")
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("uv-x86_64-unknown-linux-gnu.tar.gz")
+    } else {
+        None
+    }
+}
+
+fn uv_bin(dir: &Path) -> PathBuf {
+    dir.join(if cfg!(windows) { "uv.exe" } else { "uv" })
+}
+
+/// PyTorch qaysi manbadan: NVIDIA bo'lsa CUDA, Mac'da oddiy (MPS ichida), qolganlarida CPU (yengil).
+pub fn torch_index() -> Option<&'static str> {
+    match gpu_hint() {
+        "nvidia" => Some("https://download.pytorch.org/whl/cu124"),
+        "apple" => None,
+        _ if cfg!(target_os = "macos") => None,
+        _ => Some("https://download.pytorch.org/whl/cpu"),
+    }
+}
+
+async fn install_engine(models_dir: &Path, cancel: Arc<AtomicBool>, p: Progress) -> Result<()> {
+    let d = engine_dir(models_dir);
+    std::fs::create_dir_all(&d)?;
+    let uv = uv_bin(&d);
+    if !uv.exists() {
+        let asset = uv_asset().ok_or_else(|| anyhow!("Bu kompyuter turi uchun Dvigatel yo'q"))?;
+        let url = format!("https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/{asset}");
+        let arch = d.join(asset);
+        let pp = p.clone();
+        dl::download(&url, &arch, 5_000_000, cancel.clone(), move |a, b| pp("download", a, b)).await?;
+        let (a2, dest) = (arch.clone(), uv.clone());
+        tokio::task::spawn_blocking(move || extract_uv(&a2, &dest)).await??;
+        let _ = std::fs::remove_file(&arch);
+    }
+    let venv = d.join("venv");
+    if !worker::python(&d).exists() {
+        p("python", 0, 0);
+        let v = venv.to_string_lossy().to_string();
+        run_uv(&d, &["venv", "--python", "3.11", "--seed", &v], &cancel, &p, "python").await?;
+    }
+    let py = worker::python(&d).to_string_lossy().to_string();
+    p("torch", 0, 0);
+    let mut args: Vec<String> = vec!["pip".into(), "install".into(), "--python".into(), py.clone()];
+    if let Some(ix) = torch_index() {
+        args.extend(["--index-url".into(), ix.into(), "--extra-index-url".into(), "https://pypi.org/simple".into(), "--index-strategy".into(), "unsafe-best-match".into()]);
+    }
+    args.extend([format!("torch=={TORCH}"), format!("torchaudio=={TORCH}")]);
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    run_uv(&d, &a, &cancel, &p, "torch").await?;
+    p("packages", 0, 0);
+    let mut args2: Vec<String> = vec!["pip".into(), "install".into(), "--python".into(), py.clone()];
+    if let Some(ix) = torch_index() {
+        // torch qayta (boshqa versiyaga) almashib ketmasin
+        args2.extend(["--extra-index-url".into(), ix.into(), "--index-strategy".into(), "unsafe-best-match".into()]);
+    }
+    args2.extend([format!("chatterbox-tts=={CHATTERBOX}"), "setuptools<81".into(), "edge-tts".into(), "soundfile".into(),
+                  format!("torch=={TORCH}"), format!("torchaudio=={TORCH}")]);
+    let a2: Vec<&str> = args2.iter().map(String::as_str).collect();
+    run_uv(&d, &a2, &cancel, &p, "packages").await?;
+    // ishchini tekshiramiz: torch yuklanadimi, qaysi qurilma
+    p("check", 0, 0);
+    let out = tokio::process::Command::new(&py)
+        .args(["-c", "import torch,sys; d='cuda' if torch.cuda.is_available() else ('mps' if getattr(torch.backends,'mps',None) and torch.backends.mps.is_available() else 'cpu'); print(d)"])
+        .output()
+        .await
+        .context("Dvigatel tekshiruvi")?;
+    if !out.status.success() {
+        bail!("Dvigatel tekshiruvdan o'tmadi: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(""));
+    }
+    let device = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    std::fs::create_dir_all(marker(models_dir, "engine").parent().unwrap())?;
+    std::fs::write(marker(models_dir, "engine"), serde_json::to_vec(&json!({"device": device, "torch": TORCH}))?)?;
+    // yuklab olingan paketlar nusxasi (1–3 GB) endi kerak emas
+    let _ = std::fs::remove_dir_all(d.join("cache"));
+    Ok(())
+}
+
+fn extract_uv(arch: &Path, dest: &Path) -> Result<()> {
+    let want = dest.file_name().and_then(|n| n.to_str()).unwrap_or("uv").to_string();
+    let name = arch.to_string_lossy().to_string();
+    if name.ends_with(".zip") {
+        let mut z = zip::ZipArchive::new(std::fs::File::open(arch)?)?;
+        for i in 0..z.len() {
+            let mut f = z.by_index(i)?;
+            if f.name().rsplit('/').next() == Some(want.as_str()) {
+                let mut out = std::fs::File::create(dest)?;
+                std::io::copy(&mut f, &mut out)?;
+                return Ok(());
+            }
+        }
+    } else {
+        let mut t = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(arch)?));
+        for e in t.entries()? {
+            let mut e = e?;
+            if e.path()?.file_name().and_then(|n| n.to_str()) == Some(want.as_str()) {
+                e.unpack(dest)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))?;
+                }
+                return Ok(());
+            }
+        }
+    }
+    bail!("arxivda {want} yo'q")
+}
+
+/// `uv` buyrug'i: chiqishidan oxirgi qatorlar xato matniga olinadi.
+async fn run_uv(dir: &Path, args: &[&str], cancel: &Arc<AtomicBool>, p: &Progress, step: &str) -> Result<()> {
+    let mut cmd = tokio::process::Command::new(uv_bin(dir));
+    cmd.args(args)
+        .env("UV_PYTHON_INSTALL_DIR", dir.join("python"))
+        .env("UV_CACHE_DIR", dir.join("cache"))
+        // kompyuterdagi boshqa Python'larga bog'lanmasin — doim o'zining toza nusxasi
+        .env("UV_PYTHON_PREFERENCE", "only-managed")
+        .env("UV_NO_PROGRESS", "1")
+        .env("UV_LINK_MODE", "copy")
+        // kompyuterdagi sertifikatlar (korporativ proksi/antivirus bo'lsa ham ishlasin)
+        .env("UV_NATIVE_TLS", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.spawn().context("uv ishga tushmadi")?;
+    let mut err = BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut tail: Vec<String> = vec![];
+    let mut n = 0u64;
+    loop {
+        tokio::select! {
+            l = err.next_line() => match l? {
+                Some(line) => {
+                    n += 1;
+                    p(step, n, 0);
+                    tail.push(line);
+                    if tail.len() > 8 { tail.remove(0); }
+                }
+                None => break,
+            },
+            _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = child.kill().await;
+                    bail!("CANCELED");
+                }
+            }
+        }
+    }
+    let st = child.wait().await?;
+    if !st.success() {
+        bail!("o'rnatish xatosi ({step}): {}", tail.join(" | ").chars().take(500).collect::<String>());
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ tezlik o'lchash
+/// Bitta model natijasini saqlaydi.
+pub fn save_bench(models_dir: &Path, id: &str, rtf: f64, device: &str) {
+    let mut b = bench_results(models_dir);
+    if !b.is_object() {
+        b = json!({});
+    }
+    b[id] = json!({"rtf": rtf, "device": device, "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)});
+    let _ = std::fs::write(bench_file(models_dir), serde_json::to_vec(&b).unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_is_consistent() {
+        for m in MODELS {
+            assert!(info(m.id).is_some());
+            if m.needs_engine {
+                assert!(m.kind == "tts" || m.kind == "vc");
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("dublix_lm_{}", std::process::id()));
+        assert!(installed(&dir, "edge"));
+        assert!(!installed(&dir, "chatterbox-vc"));
+        assert!(!installed(&dir, "engine"));
+        let s = status(&dir);
+        assert_eq!(s["models"].as_array().unwrap().len(), MODELS.len());
+    }
+
+    #[test]
+    fn extracts_single_file_from_tar_bz2() {
+        let dir = std::env::temp_dir().join(format!("dublix_tar_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let arch = dir.join("a.tar.bz2");
+        {
+            let f = std::fs::File::create(&arch).unwrap();
+            let mut b = tar::Builder::new(bzip2::write::BzEncoder::new(f, bzip2::Compression::fast()));
+            let data = b"onnx-bytes";
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, "pkg/model.onnx", &data[..]).unwrap();
+            b.into_inner().unwrap().finish().unwrap();
+        }
+        let dest = dir.join("segmentation.onnx");
+        extract_tar_bz2(&arch, &dir, Some(("model.onnx", dest.clone()))).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"onnx-bytes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

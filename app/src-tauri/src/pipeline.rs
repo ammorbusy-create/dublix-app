@@ -3,13 +3,16 @@
 //!    vokal/fon ajratish -> tarjima (vaqtga mos) -> TTS (to'liq matn) -> TTS'ni qayta SRT (so'z vaqtlari)
 //!    -> segmentlarga kesish -> 0.5x..1.5x audio / aks holda 50/50 -> video+fon+ovoz yig'ish
 //! 4) hamma partlar bitta videoga ulanadi.
+//! Klon (Chatterbox) yoki STS tanlansa: har bir gapiruvchi uchun toza ovoz namunasi olinadi, uning gaplari bitta to'liq
+//! trekka yig'ilib klonlanadi/o'tkaziladi, keyin O'SHA trek qayta SRT qilinib so'z vaqtlari bo'yicha kesiladi —
+//! kesish, 50/50 va joyiga qo'yish o'zgarmaydi.
 use crate::{
     align,
     engines::Engines,
     media, mixdown, models,
     project::{self, Part, Project, Speaker, Status, Waiting},
     separator::Separator,
-    split, srt, timeline, whisper,
+    split, srt, timeline,
 };
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -97,26 +100,11 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     p.status = Status::Running;
     p.error = None;
     p.waiting = None;
-    let pro = p.mode == "pro";
-    if pro && p.stt == "local" {
-        bail!("PRO_NEEDS_CLOUD_STT");
+    if p.is_legacy() {
+        bail!("LEGACY_PROJECT");
     }
-    // kerakli kalitlar oldindan tekshiriladi (yarim yo'lda to'xtab qolmasin)
-    ctx.eng.require(&p.stt)?;
-    if p.mode != "manual" {
-        if p.translator != "manual" {
-            ctx.eng.require(&p.translator)?;
-        }
-        ctx.eng.require(&p.tts)?;
-    }
-    if p.stt == "local" && !whisper::model_ready(&ctx.eng.models_dir) {
-        ctx.update(&mut p, "model", 0.0);
-        let (emit, pid) = (ctx.emit.clone(), p.id.clone());
-        whisper::download_model(&ctx.eng.models_dir, ctx.cancel.clone(), move |d, t| {
-            emit(json!({"id": pid, "stage": "model", "progress": 0.0, "detail": format!("Whisper modeli: {} / {} MB", d >> 20, t >> 20)}));
-        })
-        .await?;
-    }
+    // kerakli modellar oldindan tekshiriladi (yarim yo'lda to'xtab qolmasin)
+    ctx.eng.require(&required_models(&p))?;
 
     // ---------- 0. Manba ----------
     let media_path = match &p.media_path {
@@ -153,7 +141,7 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     let full_json = dir.join("source.json");
     let segs: Vec<srt::Seg> = if let Ok(b) = std::fs::read(&full_json) {
         serde_json::from_slice(&b)?
-    } else if full_srt.exists() && !pro {
+    } else if full_srt.exists() && !p.diarize {
         srt::parse(&std::fs::read_to_string(&full_srt)?)
     } else {
         ctx.update(&mut p, "transcribe", 0.1);
@@ -161,7 +149,8 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
         media::audio_for_stt(&media_path, &mp3, None, None).await?;
         ctx.check()?;
         let (emit, pid) = (ctx.emit.clone(), p.id.clone());
-        let t = ctx.eng.transcribe(&p.stt, &mp3, None, pro, move |x| {
+        let speakers = p.diarize.then_some(p.speakers_n);
+        let t = ctx.eng.transcribe(&mp3, None, speakers, move |x| {
             emit(json!({"id": pid, "stage": "transcribe", "progress": 0.1 + 0.05 * x}));
         }).await?;
         p.source_lang = t.language.clone();
@@ -190,11 +179,10 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     }
     ctx.update(&mut p, "parts", 0.15);
 
-    // ---------- 2b. Ovoz tanlash: asl ovozni eshitib, mos ovoz (Pro: har bir gapiruvchiga) ----------
+    // ---------- 2b. Ovoz tanlash: asl ovozni eshitib, har bir gapiruvchiga ovoz ----------
     {
-        let speakers = if pro { collect_speakers(&segs) } else { one_speaker(&segs) };
-        let auto_has_voice = p.mode == "auto" && !p.voice.is_empty();
-        let need_choice = p.mode != "manual" && !auto_has_voice;
+        let speakers = if p.diarize { collect_speakers(&segs) } else { one_speaker(&segs) };
+        let need_choice = p.tts != "upload";
         let missing = need_choice && speakers.iter().any(|s| !p.voices.contains_key(&s.id));
         if missing || p.speakers.len() != speakers.len() || p.speakers.iter().any(|s| s.sample.is_none()) {
             ctx.update(&mut p, "samples", 0.15);
@@ -204,14 +192,15 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
             for sp in speakers {
                 let f = sdir.join(format!("{}.mp3", sanitize(&sp.id)));
                 if !f.exists() {
-                    if let Some(g) = pick_sample(&segs, if pro { Some(&sp.id) } else { None }) {
+                    if let Some(g) = pick_sample(&segs, if p.diarize { Some(&sp.id) } else { None }) {
                         let start = format!("{:.3}", (g.start_ms - 150).max(0) as f64 / 1000.0);
                         let len = format!("{:.3}", (g.end_ms - g.start_ms + 300) as f64 / 1000.0);
                         let (m, o) = (media_path.to_string_lossy().to_string(), f.to_string_lossy().to_string());
                         media::ffmpeg(&["-ss", &start, "-t", &len, "-i", &m, "-vn", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "128k", &o]).await?;
                     }
                 }
-                out.push(Speaker { sample: f.exists().then(|| f.to_string_lossy().into()), ..sp });
+                let old_ref = p.speakers.iter().find(|x| x.id == sp.id).and_then(|x| x.reference.clone());
+                out.push(Speaker { sample: f.exists().then(|| f.to_string_lossy().into()), reference: old_ref, ..sp });
             }
             p.speakers = out;
             if need_choice && p.speakers.iter().any(|s| !p.voices.contains_key(&s.id)) {
@@ -219,10 +208,20 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
             }
         }
     }
+    // ovozlar tanlangandan keyin (klon tanlangan bo'lishi mumkin) — modellar yana tekshiriladi
+    ctx.eng.require(&required_models(&p))?;
+
+    // ---------- 2c. Klon / STS uchun har bir gapiruvchining toza ovozi ----------
+    let mut sep: Option<Separator> = None;
+    if p.needs_reference() && p.speakers.iter().any(|s| s.reference.as_ref().map(|r| !Path::new(r).exists()).unwrap_or(true)) {
+        ctx.update(&mut p, "references", 0.15);
+        build_references(ctx, &mut p, &segs, &media_path, &dir.join("refs"), &mut sep).await?;
+        project::save(&ctx.base, &p)?;
+        sep = None; // xotira bo'shasin (keyin TTS modeli yuklanadi)
+    }
 
     // ---------- 3. Har bir part navbat bilan ----------
     let n = plans.len();
-    let mut sep: Option<Separator> = None;
     for (i, plan) in plans.iter().enumerate() {
         let out = dir.join(format!("part_{:02}.mp4", i + 1));
         if p.parts[i].status == Status::Done && out.exists() {
@@ -264,7 +263,172 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     p.output = Some(final_out.to_string_lossy().into());
     p.status = Status::Done;
     ctx.update(&mut p, "done", 1.0);
+    ctx.eng.stop_worker().await;
     Ok(())
+}
+
+/// "SRT olish": tayyor dublyaj videosi qaytadan SRT qilinadi (vaqtlar — 50/50 dan keyingi HAQIQIY holat),
+/// matn esa tarjimadan olinadi (lokal model so'zlarni xato eshitishi mumkin; to'g'ri matn bizda bor).
+/// Whisper so'zlari tarjima gaplariga `align::cut_points` bilan moslanadi; moslanmagan gap qo'shnilaridan hisoblanadi.
+pub async fn final_srt(eng: &Engines, base: &Path, id: &str, progress: impl Fn(f32) + Send + Sync) -> Result<PathBuf> {
+    let p = project::load(base, id)?;
+    let out = PathBuf::from(p.output.clone().ok_or_else(|| anyhow::anyhow!("NOT_READY"))?);
+    let dest = out.with_extension("srt");
+    let work = project::dir(base, id).join("work");
+    // tarjima gaplari, butun video bo'yicha tartibda
+    let mut texts: Vec<String> = vec![];
+    let mut approx: Vec<(i64, i64)> = vec![];
+    let quick = merge_subs(&work, p.parts.len()).unwrap_or_default();
+    for i in 0..p.parts.len() {
+        let tr = work.join(format!("p{:02}", i + 1)).join("translated.srt");
+        for sg in srt::parse(&std::fs::read_to_string(&tr).with_context(|| format!("part {} tarjimasi yo'q", i + 1))?) {
+            if !sg.text.trim().is_empty() && sg.text.trim() != "…" {
+                texts.push(sg.text);
+            }
+        }
+    }
+    for q in &quick {
+        approx.push((q.start_ms, q.end_ms));
+    }
+    let mp3 = work.join("final_for_srt.mp3");
+    media::audio_for_stt(&out, &mp3, None, None).await?;
+    let audio_ms = media::probe(&out).await?.duration_ms;
+    let t = eng.transcribe(&mp3, Some(&p.target_lang), None, progress).await?;
+    let _ = std::fs::remove_file(&mp3);
+    let cuts = align::cut_points(&t.words, &texts, audio_ms);
+    let segs = place_subtitles(&texts, &cuts, &approx, audio_ms);
+    std::fs::write(&dest, srt::format(&segs))?;
+    Ok(dest)
+}
+
+/// Moslangan vaqtlar + moslanmaganlar uchun: tezkor subtitr vaqti (bo'lsa) yoki qo'shnilar orasida matn uzunligiga qarab.
+pub fn place_subtitles(texts: &[String], cuts: &[Option<(i64, i64)>], approx: &[(i64, i64)], audio_ms: i64) -> Vec<srt::Seg> {
+    let n = texts.len();
+    let mut t: Vec<Option<(i64, i64)>> = cuts.to_vec();
+    t.resize(n, None);
+    let mut k = 0;
+    while k < n {
+        if t[k].is_some() {
+            k += 1;
+            continue;
+        }
+        let a = k;
+        while k < n && t[k].is_none() {
+            k += 1;
+        }
+        let from = (0..a).rev().find_map(|q| t[q].map(|c| c.1)).unwrap_or(0);
+        let to = t.get(k).copied().flatten().map(|c| c.0).unwrap_or(audio_ms).max(from);
+        let use_approx = approx.len() == n && (a..k).all(|q| approx[q].0 >= from && approx[q].1 <= to);
+        let w: Vec<i64> = (a..k).map(|q| texts[q].chars().count().max(1) as i64).collect();
+        let total: i64 = w.iter().sum();
+        let mut acc = 0;
+        for (j, q) in (a..k).enumerate() {
+            if use_approx {
+                t[q] = Some(approx[q]);
+            } else {
+                let s = from + (to - from) * acc / total;
+                acc += w[j];
+                t[q] = Some((s, from + (to - from) * acc / total));
+            }
+        }
+    }
+    texts
+        .iter()
+        .zip(t)
+        .map(|(x, c)| {
+            let (a, b) = c.unwrap_or((0, 0));
+            srt::Seg { start_ms: a, end_ms: b.max(a + 300), text: x.clone(), speaker: None }
+        })
+        .collect()
+}
+
+/// Loyiha uchun kerakli modellar (localmodels id'lari).
+pub fn required_models(p: &Project) -> Vec<&'static str> {
+    let mut v = vec!["whisper"];
+    if p.diarize {
+        v.push("diarization");
+    }
+    if p.tts == "chatterbox" {
+        v.extend(["engine", "chatterbox-multi"]);
+    }
+    if p.vc == "chatterbox-vc" {
+        v.extend(["engine", "chatterbox-vc"]);
+    }
+    v.dedup();
+    v
+}
+
+/// Klon va STS uchun har bir gapiruvchining TOZA ovozi (musiqa/fon ajratilgan): eng uzun gaplaridan ~12 soniya.
+async fn build_references(ctx: &Ctx, p: &mut Project, segs: &[srt::Seg], media_path: &Path, rdir: &Path, sep: &mut Option<Separator>) -> Result<()> {
+    std::fs::create_dir_all(rdir)?;
+    let ids: Vec<String> = p.speakers.iter().map(|s| s.id.clone()).collect();
+    for id in ids {
+        ctx.check()?;
+        let mine: Vec<&srt::Seg> = segs.iter().filter(|g| !p.diarize || g.speaker.as_deref().unwrap_or("speaker_0") == id).collect();
+        let pick = reference_segments(&mine, REF_TARGET_MS);
+        if pick.is_empty() {
+            continue;
+        }
+        // tanlangan gaplar ketma-ket bitta audio (orasida qisqa jimlik), keyin vokal ajratiladi
+        let mut pcm: Vec<f32> = vec![];
+        for (k, g) in pick.iter().enumerate() {
+            let f = rdir.join(format!("_{k}.wav"));
+            media::audio_wav(media_path, &f, (g.start_ms - 60).max(0), g.end_ms - g.start_ms + 120, 1).await?;
+            pcm.extend(mixdown::read_wav(&f)?);
+            pcm.extend(std::iter::repeat_n(0.0, mixdown::ms_to_samples(150)));
+            let _ = std::fs::remove_file(f);
+        }
+        if sep.is_none() {
+            let (rt, m) = (ctx.runtime_lib.clone(), ctx.model.clone());
+            *sep = Some(tokio::task::spawn_blocking(move || Separator::new(&rt, &m)).await??);
+        }
+        let mut s = sep.take().unwrap();
+        let (s, res) = tokio::task::spawn_blocking(move || {
+            let r = s.vocals(&pcm, &pcm, |_| {});
+            (s, r)
+        })
+        .await?;
+        *sep = Some(s);
+        let (vl, vr) = res?;
+        let voc: Vec<f32> = vl.iter().zip(&vr).map(|(a, b)| (a + b) * 0.5).collect();
+        let out = rdir.join(format!("{}.wav", sanitize(&id)));
+        mixdown::write_wav(&out, &normalize_peak(&voc, 0.9))?;
+        if let Some(sp) = p.speakers.iter_mut().find(|x| x.id == id) {
+            sp.reference = Some(out.to_string_lossy().into());
+        }
+        ctx.eng.note(&format!("{id}: ovoz namunasi tayyor ({} gap, {:.1} s)", pick.len(), voc.len() as f32 / mixdown::SAMPLE_RATE as f32));
+    }
+    Ok(())
+}
+
+const REF_TARGET_MS: i64 = 12_000;
+
+/// Namuna uchun gaplar: avval 2–12 s lik eng uzunlari, jami ~12 s bo'lguncha (vaqt tartibida qaytadi).
+fn reference_segments<'a>(mine: &[&'a srt::Seg], target_ms: i64) -> Vec<&'a srt::Seg> {
+    let mut c: Vec<&srt::Seg> = mine.iter().copied().filter(|g| (1500..=12_000).contains(&(g.end_ms - g.start_ms))).collect();
+    if c.is_empty() {
+        c = mine.to_vec();
+    }
+    c.sort_by_key(|g| std::cmp::Reverse(g.end_ms - g.start_ms));
+    let mut out = vec![];
+    let mut total = 0;
+    for g in c {
+        if total >= target_ms {
+            break;
+        }
+        total += g.end_ms - g.start_ms;
+        out.push(g);
+    }
+    out.sort_by_key(|g| g.start_ms);
+    out
+}
+
+fn normalize_peak(x: &[f32], peak: f32) -> Vec<f32> {
+    let m = x.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    if m < 1e-4 {
+        return x.to_vec();
+    }
+    x.iter().map(|v| v * peak / m).collect()
 }
 
 /// Partlarning audiosini bitta uzluksiz WAV'ga yozadi (har biri o'z videosi uzunligiga keltiriladi — sinxron saqlanadi).
@@ -294,7 +458,7 @@ fn collect_speakers(segs: &[srt::Seg]) -> Vec<Speaker> {
     }
     let mut v: Vec<Speaker> = m
         .into_iter()
-        .map(|(id, (lines, ms))| Speaker { id, sample: None, lines, seconds: ms as f32 / 1000.0 })
+        .map(|(id, (lines, ms))| Speaker { id, sample: None, reference: None, lines, seconds: ms as f32 / 1000.0 })
         .collect();
     v.sort_by(|a, b| b.seconds.partial_cmp(&a.seconds).unwrap());
     v
@@ -320,7 +484,7 @@ pub fn merge_subs(work: &Path, parts: usize) -> Option<Vec<srt::Seg>> {
 /// Avtomatik/qo'lda rejim: bitta ovoz (hamma gaplar).
 fn one_speaker(segs: &[srt::Seg]) -> Vec<Speaker> {
     let ms: i64 = segs.iter().map(|g| g.end_ms - g.start_ms).sum();
-    vec![Speaker { id: "speaker_0".into(), sample: None, lines: segs.len(), seconds: ms as f32 / 1000.0 }]
+    vec![Speaker { id: "speaker_0".into(), sample: None, reference: None, lines: segs.len(), seconds: ms as f32 / 1000.0 }]
 }
 
 /// Speakerning tinglash uchun eng mos gapi: ~6 soniyaga yaqin (2–12 s), bo'lmasa eng uzuni.
@@ -362,19 +526,9 @@ async fn process_part(
     let tr_srt = work.join("translated.srt");
     let mut tsegs: Vec<srt::Seg> = if tr_srt.exists() {
         srt::parse(&std::fs::read_to_string(&tr_srt)?)
-    } else if p.mode == "manual" || p.translator == "manual" {
-        // tarjimani foydalanuvchi tashqi AI'da qiladi (qo'lda rejim yoki "Qo'lda tarjima" tanlangan)
-        return Err(wait_for(ctx, p, "translation", Some(i)));
     } else {
-        let texts = models::translate(&ctx.eng, &p.translator, &plan.segs, &p.target_lang, p.source_lang.as_deref()).await?;
-        let v: Vec<srt::Seg> = plan
-            .segs
-            .iter()
-            .zip(texts)
-            .map(|(s, t)| srt::Seg { start_ms: s.start_ms, end_ms: s.end_ms, text: if t.trim().is_empty() { "…".into() } else { t }, speaker: s.speaker.clone() })
-            .collect();
-        std::fs::write(&tr_srt, srt::format(&v))?;
-        v
+        // tarjimani foydalanuvchi o'zi qiladi: prompt -> ChatGPT / Gemini / DeepSeek / Claude -> natijani qaytaradi
+        return Err(wait_for(ctx, p, "translation", Some(i)));
     };
     if tsegs.len() != plan.segs.len() {
         bail!("tarjima segmentlari soni mos emas");
@@ -382,8 +536,8 @@ async fn process_part(
     for (t, s) in tsegs.iter_mut().zip(&plan.segs) {
         t.speaker = s.speaker.clone();
     }
-    // 2-rejim: ovozni foydalanuvchi tashqi TTS'da yasab, faylni beradi
-    if p.mode == "manual" && manual_audio(work).is_none() {
+    // ovozni foydalanuvchi o'zi yasab, faylni beradi
+    if p.tts == "upload" && manual_audio(work).is_none() {
         return Err(wait_for(ctx, p, "audio", Some(i)));
     }
     ctx.check()?;
@@ -424,7 +578,9 @@ async fn process_part(
             (s, res)
         })
         .await?;
-        *sep = Some(s);
+        // vokal modeli xotirada qolmasin: keyingi bosqichda TTS/Whisper modellari yuklanadi (8 GB'li kompyuterlar)
+        drop(s);
+        *sep = None;
         let (bl, br) = res?;
         write_stereo(&bg_path, &bl, &br)?;
         let _ = std::fs::remove_file(&mix_wav);
@@ -550,10 +706,9 @@ async fn process_part(
     Ok(())
 }
 
-/// TTS -> qayta SRT (so'z vaqtlari) -> har bir tarjima segmenti uchun audio bo'lak (mono 44.1 kHz).
-///  * auto:   bitta ovoz, matn ~2500 belgilik guruhlarda
-///  * pro:    har bir speakerning gaplari jamlanib, o'z ovozida (navbat bilan, parallel emas)
-///  * manual: foydalanuvchi bergan audio fayl
+/// TTS -> (klon/STS) -> qayta SRT (so'z vaqtlari) -> har bir tarjima segmenti uchun audio bo'lak (mono 44.1 kHz).
+///  * edge / chatterbox: har bir ovoz (klon yoki STS bo'lsa — har bir gapiruvchi) gaplari jamlanib, ~2500 belgilik bo'laklarda
+///  * upload: foydalanuvchi bergan audio fayl; STS tanlangan bo'lsa keyin har bir gapiruvchi o'z ovoziga o'tkaziladi
 async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog: impl Fn(f32) -> f32) -> Result<Vec<Vec<f32>>> {
     let cache = work.join("clips.json");
     if let Ok(b) = std::fs::read(&cache) {
@@ -564,109 +719,127 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
         }
     }
     let mut clips: Vec<Vec<f32>> = vec![vec![]; segs.len()];
+    let speaker_of = |k: usize| -> String { if p.diarize { segs[k].speaker.clone().unwrap_or_else(|| "speaker_0".into()) } else { "speaker_0".into() } };
+    let reference = |sp: &str| -> Option<PathBuf> {
+        p.speakers.iter().find(|x| x.id == sp).and_then(|x| x.reference.clone()).map(PathBuf::from).filter(|f| f.exists())
+    };
+    let vc_on = p.vc != "none";
 
-    if p.mode == "manual" {
+    if p.tts == "upload" {
         let audio = manual_audio(work).ok_or_else(|| anyhow::anyhow!("audio fayl topilmadi"))?;
         let idx: Vec<usize> = (0..segs.len()).collect();
-        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.3)}));
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.2)}));
         let (pcm, cuts) = cut_audio(ctx, p, segs, &idx, &audio, work, "manual").await?;
         fill_with_gaps(&mut clips, &idx, &cuts, &pcm, segs);
+        if vc_on {
+            // har bir gapiruvchining gaplari bitta trek -> o'z ovoziga -> qayta SRT -> kesish
+            let mut by: Vec<(String, Vec<usize>)> = vec![];
+            for k in 0..segs.len() {
+                let sp = speaker_of(k);
+                match by.iter_mut().find(|(x, _)| *x == sp) {
+                    Some((_, l)) => l.push(k),
+                    None => by.push((sp, vec![k])),
+                }
+            }
+            let nb = by.len();
+            // 1) hamma gapiruvchilar o'z ovoziga (Dvigatel)  2) Dvigatel to'xtatiladi  3) qayta SRT va kesish (Whisper)
+            let mut done: Vec<(usize, Vec<usize>, PathBuf)> = vec![];
+            for (bi, (sp, idxs)) in by.into_iter().enumerate() {
+                let Some(r) = reference(&sp) else { continue };
+                let gap = vec![0.0f32; mixdown::ms_to_samples(350)];
+                let mut track: Vec<f32> = vec![];
+                for &k in &idxs {
+                    track.extend_from_slice(&clips[k]);
+                    track.extend_from_slice(&gap);
+                }
+                let src = work.join(format!("vc_src_{bi}.wav"));
+                let out = work.join(format!("vc_out_{bi}.wav"));
+                mixdown::write_wav(&src, &track)?;
+                ctx.eng.vc(&p.vc, &src, &r, &out).await?;
+                (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.3 + 0.4 * (bi + 1) as f32 / nb as f32)}));
+                done.push((bi, idxs, out));
+            }
+            ctx.eng.stop_worker().await;
+            for (bi, idxs, out) in done {
+                let (pcm2, cuts2) = cut_audio(ctx, p, segs, &idxs, &out, work, &format!("vc_{bi}")).await?;
+                for (pos, &k) in idxs.iter().enumerate() {
+                    if let Some((a, b)) = cuts2[pos] {
+                        clips[k] = pcm2[a..b].to_vec();
+                    } // kesib bo'lmasa — o'zgartirilmagan bo'lagi qoladi
+                }
+            }
+        }
         let _ = std::fs::write(&cache, serde_json::to_vec(&clips)?);
         return Ok(clips);
     }
 
-    // ovoz bo'yicha guruhlar
-    let default_voice = if p.mode == "auto" && !p.voices.is_empty() {
-        p.voices.get("speaker_0").or_else(|| p.voices.values().next()).cloned().unwrap_or_default()
-    } else if p.voice.is_empty() {
-        p.voices.values().next().cloned().unwrap_or_else(|| "Kore".into())
-    } else {
-        p.voice.clone()
-    };
-    let seg_voice: Vec<String> = segs
-        .iter()
-        .map(|s| {
-            if p.mode == "pro" {
-                s.speaker.as_ref().and_then(|sp| p.voices.get(sp)).cloned().unwrap_or_else(|| default_voice.clone())
-            } else {
-                default_voice.clone()
-            }
-        })
-        .collect();
+    // har bir segmentning ovozi (gapiruvchisiga tanlangan)
+    let default_voice = p.voices.get("speaker_0").or_else(|| p.voices.values().next()).cloned().unwrap_or_default();
+    let seg_voice: Vec<String> = (0..segs.len()).map(|k| p.voices.get(&speaker_of(k)).cloned().unwrap_or_else(|| default_voice.clone())).collect();
+    // klon yoki STS: bir xil ovoz tanlangan bo'lsa ham har bir gapiruvchi alohida (namunasi boshqa)
+    let per_speaker = vc_on || (p.tts == "chatterbox" && seg_voice.iter().any(|v| v == "clone"));
+    let keys: Vec<String> = (0..segs.len()).map(|k| if per_speaker { format!("{}\u{1}{}", seg_voice[k], speaker_of(k)) } else { seg_voice[k].clone() }).collect();
+    let jobs = voice_jobs(segs, &keys);
 
-    // PRO + ElevenLabs: text-to-dialogue (SRT tartibida, har gap o'z ovozida); bo'lmasa ovoz bo'yicha guruhlar
-    let mut dialog = p.mode == "pro" && p.tts == "elevenlabs:v4";
-    let mut jobs = if dialog { dialog_jobs_with(segs, &seg_voice) } else { voice_jobs(segs, &seg_voice) };
-
-    let mut ji = 0;
-    while ji < jobs.len() {
-        let idxs = jobs[ji].clone();
-        let nj = jobs.len();
+    // 1) hamma bo'laklar ovozga (+ STS)  2) Dvigatel to'xtatiladi (xotira)  3) har bir bo'lak qayta SRT va kesish
+    let nj = jobs.len();
+    let uses_engine = p.tts == "chatterbox" || vc_on;
+    let mut made: Vec<PathBuf> = Vec::with_capacity(nj);
+    for (ji, idxs) in jobs.iter().enumerate() {
+        let k0 = idxs[0];
+        let (voice, sp) = (seg_voice[k0].clone(), speaker_of(k0));
+        let r = reference(&sp);
         let raw = work.join(format!("tts_{ji}.audio"));
-        if dialog {
-            let lines: Vec<(String, String)> = idxs.iter().map(|&k| (segs[k].text.clone(), seg_voice[k].clone())).collect();
-            match ctx.eng.tts_dialogue(&lines, &raw).await {
-                Ok(()) => {}
-                // dialog endpoint/modeli mavjud emas: eski usul (ovoz bo'yicha guruhlar)
-                Err(e) if ji == 0 && matches!(crate::net::http_code(&e), Some(403) | Some(404) | Some(405)) => {
-                    ctx.eng.note(&format!("Dialog TTS ishlamadi ({e}); ovozlar alohida yaratiladi"));
-                    dialog = false;
-                    jobs = voice_jobs(segs, &seg_voice);
-                    continue;
-                }
-                Err(e) => return Err(e),
-            }
-        } else {
-            let text: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
-            ctx.eng.tts(&p.tts, &text.join("\n"), &seg_voice[idxs[0]], &p.target_lang, &raw).await?;
-        }
+        let text: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
+        ctx.eng.tts(&p.tts, &text.join("\n"), &voice, &p.target_lang, r.as_deref(), &raw).await?;
         ctx.check()?;
-        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((ji as f32 + 0.5) / nj as f32)}));
-        let (pcm, cuts) = cut_audio(ctx, p, segs, &idxs, &raw, work, &format!("tts_{ji}")).await?;
+        made.push(raw);
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.5 * (ji + 1) as f32 / nj as f32)}));
+    }
+    // STS hamma bo'laklarga TTS'dan KEYIN (Dvigatelda model bir marta almashadi)
+    if vc_on {
+        for (ji, idxs) in jobs.iter().enumerate() {
+            if let Some(r) = reference(&speaker_of(idxs[0])) {
+                let out = work.join(format!("tts_{ji}_vc.wav"));
+                ctx.eng.vc(&p.vc, &made[ji], &r, &out).await?;
+                made[ji] = out;
+            }
+            (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.5 + 0.2 * (ji + 1) as f32 / nj as f32)}));
+        }
+    }
+    if uses_engine {
+        ctx.eng.stop_worker().await;
+    }
+    for (ji, idxs) in jobs.iter().enumerate() {
+        let r = reference(&speaker_of(idxs[0]));
+        let (pcm, cuts) = cut_audio(ctx, p, segs, idxs, &made[ji], work, &format!("tts_{ji}")).await?;
         for (pos, &k) in idxs.iter().enumerate() {
             match cuts[pos] {
                 Some((a, b)) => clips[k] = pcm[a..b].to_vec(),
                 None => {
-                    // kesib bo'lmadi: shu segmentni alohida TTS qilamiz
+                    // kesib bo'lmadi: shu segmentni alohida yaratamiz
                     let one = work.join(format!("tts_{ji}_{pos}.audio"));
-                    ctx.eng.tts(&p.tts, &segs[k].text, &seg_voice[k], &p.target_lang, &one).await?;
+                    ctx.eng.tts(&p.tts, &segs[k].text, &seg_voice[k], &p.target_lang, r.as_deref(), &one).await?;
+                    let one = if vc_on && r.is_some() {
+                        let o = work.join(format!("tts_{ji}_{pos}_vc.wav"));
+                        ctx.eng.vc(&p.vc, &one, r.as_deref().unwrap(), &o).await?;
+                        o
+                    } else {
+                        one
+                    };
                     let w1 = work.join(format!("tts_{ji}_{pos}.wav"));
                     media::to_mono_wav(&one, &w1).await?;
                     clips[k] = trim_silence(&mixdown::read_wav(&w1)?);
                 }
             }
         }
-        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog((ji + 1) as f32 / nj as f32)}));
-        ji += 1;
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.7 + 0.3 * (ji + 1) as f32 / nj as f32)}));
+    }
+    if uses_engine {
+        ctx.eng.stop_worker().await;
     }
     let _ = std::fs::write(&cache, serde_json::to_vec(&clips)?);
     Ok(clips)
-}
-
-/// Dialog TTS bo'laklari: SRT tartibida, faqat segment chegarasida; har bo'lak ≤1900 belgi va ≤10 xil ovoz.
-const DIALOG_CHARS: usize = 1900;
-const DIALOG_VOICES: usize = 10;
-fn dialog_jobs_with(segs: &[srt::Seg], voice: &[String]) -> Vec<Vec<usize>> {
-    let mut jobs = vec![];
-    let mut cur: Vec<usize> = vec![];
-    let mut chars = 0;
-    for (k, s) in segs.iter().enumerate() {
-        let n = s.text.chars().count();
-        let mut voices: Vec<&String> = cur.iter().map(|&q| &voice[q]).collect();
-        voices.push(&voice[k]);
-        voices.sort();
-        voices.dedup();
-        if !cur.is_empty() && (chars + n > DIALOG_CHARS || voices.len() > DIALOG_VOICES) {
-            jobs.push(std::mem::take(&mut cur));
-            chars = 0;
-        }
-        chars += n;
-        cur.push(k);
-    }
-    if !cur.is_empty() {
-        jobs.push(cur);
-    }
-    jobs
 }
 
 /// Ovoz bo'yicha guruhlar, har ovoz ichida ~2500 belgilik bo'laklar (har bo'lak bitta ovozda).
@@ -697,7 +870,7 @@ fn voice_jobs(segs: &[srt::Seg], voice: &[String]) -> Vec<Vec<usize>> {
     jobs
 }
 
-/// Audio -> mono WAV -> qayta SRT (Whisper yoki Scribe, so'z vaqtlari) -> har bir segment uchun namuna oralig'i.
+/// Audio -> mono WAV -> qayta SRT (Whisper, so'z vaqtlari) -> har bir segment uchun namuna oralig'i.
 async fn cut_audio(
     ctx: &Ctx,
     p: &Project,
@@ -711,11 +884,11 @@ async fn cut_audio(
     media::to_mono_wav(raw, &wav).await?;
     let pcm = mixdown::read_wav(&wav)?;
     let audio_ms = pcm.len() as i64 * 1000 / mixdown::SAMPLE_RATE as i64;
-    // Scribe'ga AYNAN kesiladigan audio yuboriladi (FLAC = yo'qotishsiz; mp3 boshidagi kechikish bo'lmaydi)
+    // SRT'ga AYNAN kesiladigan audio beriladi (FLAC = yo'qotishsiz; mp3 boshidagi kechikish bo'lmaydi)
     let flac = work.join(format!("{tag}.flac"));
     media::wav_to_flac(&wav, &flac).await?;
     ctx.check()?;
-    let t = ctx.eng.transcribe(&p.stt, &flac, Some(&p.target_lang), false, |_| {}).await?;
+    let t = ctx.eng.transcribe(&flac, Some(&p.target_lang), None, |_| {}).await?;
     let texts: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
     let ms = align::snap_to_silence(&align::cut_points(&t.words, &texts, audio_ms), &pcm, mixdown::SAMPLE_RATE);
     let cuts = ms
@@ -823,22 +996,18 @@ fn write_stereo(path: &Path, l: &[f32], r: &[f32]) -> Result<()> {
 
 pub fn friendly_error(e: &anyhow::Error) -> String {
     let s = format!("{e:#}");
-    if s.contains("REPLICATE_KEY_INVALID") {
-        "REPLICATE_KEY_INVALID".into()
-    } else if s.contains("REPLICATE_NO_CREDIT") {
-        "REPLICATE_NO_CREDIT".into()
-    } else if let Some(code) = ["KEY_INVALID:", "NO_CREDIT:", "NO_KEY:", "MODEL_NOT_FOUND:"].iter().find_map(|c| {
-        s.find(c).map(|i| s[i..].split([' ', '\n']).next().unwrap_or("").trim_end_matches(':').to_string())
-    }) {
-        code
-    } else if s.contains("WHISPER_MODEL_MISSING") || s.contains("PRO_NEEDS_CLOUD_STT") {
-        ["WHISPER_MODEL_MISSING", "PRO_NEEDS_CLOUD_STT"].into_iter().find(|c| s.contains(c)).unwrap().to_string()
-    } else if s.contains("CANCELED") {
+    // ma'lum kodlar: interfeys tarjima qiladi
+    for code in ["MODEL_MISSING:", "LANG_NOT_SUPPORTED:", "EDGE_HTTP:", "EDGE_OFFLINE", "EDGE_NO_AUDIO", "LEGACY_PROJECT", "WHISPER_MODEL_MISSING"] {
+        if let Some(i) = s.find(code) {
+            let tail = &s[i..];
+            let end = tail.find([' ', '\n', ',', ')']).unwrap_or(tail.len());
+            return tail[..end].trim_end_matches(':').to_string();
+        }
+    }
+    if s.contains("CANCELED") {
         "CANCELED".into()
     } else if s.ends_with(WAITING) {
         WAITING.into()
-    } else if s.contains("TIMEOUT:") {
-        "TIMEOUT".into()
     } else {
         s.chars().take(400).collect()
     }
@@ -873,26 +1042,57 @@ mod audio_tests {
 }
 
 #[cfg(test)]
-mod dialog_tests {
+mod local_tests {
     use super::*;
 
-    fn seg(text: &str) -> srt::Seg {
-        srt::Seg { start_ms: 0, end_ms: 1000, text: text.into(), speaker: None }
+    fn seg(a: i64, b: i64, sp: &str) -> srt::Seg {
+        srt::Seg { start_ms: a, end_ms: b, text: "x".into(), speaker: Some(sp.into()) }
     }
 
     #[test]
-    fn dialog_chunks_keep_order_and_limits() {
-        let segs: Vec<srt::Seg> = (0..40).map(|_| seg(&"a".repeat(100))).collect();
-        let voices: Vec<String> = (0..40).map(|k| format!("v{}", k % 12)).collect();
-        let jobs = dialog_jobs_with(&segs, &voices);
-        let flat: Vec<usize> = jobs.iter().flatten().copied().collect();
-        assert_eq!(flat, (0..40).collect::<Vec<_>>());
-        for j in &jobs {
-            let chars: usize = j.iter().map(|&k| segs[k].text.chars().count()).sum();
-            let mut v: Vec<&String> = j.iter().map(|&k| &voices[k]).collect();
-            v.sort();
-            v.dedup();
-            assert!(chars <= DIALOG_CHARS && v.len() <= DIALOG_VOICES);
-        }
+    fn reference_picks_longest_clean_lines_in_time_order() {
+        let s = [seg(0, 1000, "a"), seg(2000, 8000, "a"), seg(9000, 13000, "a"), seg(14000, 30000, "a"), seg(31000, 35000, "a")];
+        let mine: Vec<&srt::Seg> = s.iter().collect();
+        let r = reference_segments(&mine, 12_000);
+        // 16 s lik gap (juda uzun, ichida boshqa ovoz bo'lishi mumkin) va 1 s lik gap olinmaydi
+        let starts: Vec<i64> = r.iter().map(|g| g.start_ms).collect();
+        assert_eq!(starts, vec![2000, 9000, 31000]);
+    }
+
+    #[test]
+    fn subtitles_fill_unmatched_lines() {
+        let texts: Vec<String> = ["Salom", "qalaysiz", "yaxshi"].iter().map(|x| x.to_string()).collect();
+        let cuts = vec![Some((1000, 2000)), None, Some((5000, 6000))];
+        let s = place_subtitles(&texts, &cuts, &[], 10_000);
+        assert_eq!((s[0].start_ms, s[0].end_ms), (1000, 2000));
+        assert!(s[1].start_ms >= 2000 && s[1].end_ms <= 5000);
+        assert_eq!(s[2].text, "yaxshi");
+        // tezkor subtitr vaqti oraliqqa sig'sa — o'shani oladi
+        let s2 = place_subtitles(&texts, &cuts, &[(900, 2100), (2500, 4000), (5000, 6100)], 10_000);
+        assert_eq!((s2[1].start_ms, s2[1].end_ms), (2500, 4000));
+    }
+
+    #[test]
+    fn friendly_codes() {
+        assert_eq!(friendly_error(&anyhow::anyhow!("Part 2: MODEL_MISSING:chatterbox-vc")), "MODEL_MISSING:chatterbox-vc");
+        assert_eq!(friendly_error(&anyhow::anyhow!("EDGE_HTTP:403 Forbidden")), "EDGE_HTTP:403");
+        assert_eq!(friendly_error(&anyhow::anyhow!("CANCELED")), "CANCELED");
+    }
+
+    #[test]
+    fn required_models_follow_choices() {
+        let mut p: Project = serde_json::from_value(json!({
+            "id": "x", "name": "n", "created_at": 0, "source_kind": "file", "source": "a.mp4", "media_path": null,
+            "target_lang": "uz", "voice": "", "source_lang": null, "duration_ms": 0, "status": "draft", "stage": "",
+            "progress": 0.0, "error": null, "parts": [], "output": null, "stt": "local", "translator": "manual", "tts": "edge"
+        })).unwrap();
+        assert_eq!(required_models(&p), vec!["whisper"]);
+        assert!(!p.is_legacy() && !p.needs_reference());
+        p.diarize = true;
+        p.vc = "chatterbox-vc".into();
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "chatterbox-vc"]);
+        assert!(p.needs_reference());
+        p.tts = "replicate:gemini".into();
+        assert!(p.is_legacy());
     }
 }

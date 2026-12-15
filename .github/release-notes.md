@@ -1,8 +1,12 @@
-## 🆕 Yangi (v0.2.6)
-- **ElevenLabs dialog TTS (PRO):** barcha gapiruvchilar bitta so'rovda, SRT tartibida, har biri o'z ovozida — tabiiyroq ohang. Bo'laklar ≤1900 belgi va ≤10 ovoz.
-- **ElevenLabs / fal / Replicate TTS:** til kodi endi yuborilmaydi (model tilni matndan aniqlaydi) — "language not supported" xatosi tuzatildi. eleven_v4 bo'lmasa eleven_v3.
-- **Scribe (ElevenLabs va fal):** til kodi rad etilsa, tilsiz qayta urinadi.
-- Replicate ovozi to'g'ri nomlandi: *ElevenLabs v3 · Replicate*.
+## 🆕 Yangi (v0.3.0) — hammasi kompyuteringizda
+- **API kalitlari endi kerak emas.** Replicate, ElevenLabs va boshqa bulut xizmatlari olib tashlandi — SRT, ovoz va yig'ish kompyuteringizda ishlaydi.
+- **Bitta rejim — «Oddiy dublyaj».** Tarjimani o'zingiz qilasiz: prompt nusxalanadi, ChatGPT / Gemini / DeepSeek / Claude tugmalari bor. Qolgani avtomatik.
+- **Sozlamalar → Modellar:** har bir model nima uchunligi, hajmi, CPU/GPU tezligi; «Yuklab olish» / «O'chirish» va **«Tezlikni o'lchash»** (1 soatlik video qancha vaqt olishi shu kompyuterda o'lchanadi).
+- **Gapiruvchilarni ajratish** (kompyuterda): har bir odamga alohida ovoz.
+- **Ovozlar:** Edge TTS (o'zbek, rus, ingliz va 70+ til, bepul, internet orqali) va **Chatterbox** (23 til, asl ovozni klonlaydi).
+- **Asl ovozga o'xshatish (Chatterbox VC):** tayyor ovoz har bir gapiruvchining videodagi o'z ovoziga o'tkaziladi — o'zbekchada ham ishlaydi (Edge + VC). Vaqt saqlanadi.
+- **«SRT olish»:** tayyor video qaytadan SRT qilinadi, matn tarjimadan olinadi — subtitr vaqti aniq.
+- **Yangiliklar, Tariflar va Yordam** bo'limlari ilovaning o'zida: narxlar botdagi bilan bir xil, yordam xabariga javob shu yerda chiqadi.
 
 ---
 
@@ -41,8 +45,8 @@ Dublix pullik "kod imzolash" sertifikati bilan imzolanmagan, shuning uchun Windo
 ### Boshlash
 1. Telegram bot **@dublix_uz_bot** — akkaunt va obuna
 2. Ilovaga username va parol bilan kiring (akkaunt shu kompyuterga bog'lanadi)
-3. **Sozlamalar → Xizmatlar**: kerakli xizmat kalitini kiriting (masalan, [Google AI Studio](https://aistudio.google.com/apikey) — bepul). Qo'lda rejim uchun kalit shart emas.
-4. **Yangi loyiha** → rejim → video → til → **Dublyajni boshlash**
+3. **Sozlamalar → Modellar**: Whisper (majburiy) va kerakli modellarni yuklab oling
+4. **Yangi loyiha** → video → til → ovoz → **Dublyajni boshlash**
 
 📢 Yangiliklar: https://t.me/+ZQJXvVtell8xNTQ6
 
@@ -56,7 +60,7 @@ Dublix не подписан платным сертификатом, поэто
 
 **Mac:** перетащите Dublix в **Программы** и откройте. При «Apple не удалось проверить…» → **Готово** → ** → Системные настройки → Конфиденциальность и безопасность** → **Всё равно открыть**. Либо в Терминале: `xattr -dr com.apple.quarantine /Applications/Dublix.app` (это же помогает при «повреждено»).
 
-**Начало:** бот **@dublix_uz_bot** → вход в приложение → Настройки → Сервисы (ключ нужного сервиса, напр. Google AI Studio — бесплатно; для ручного режима не нужен) → Новый проект.
+**Начало:** бот **@dublix_uz_bot** → вход в приложение → Настройки → Модели (Whisper обязателен, остальные по желанию) → Новый проект.
 
 ---
 
@@ -68,4 +72,4 @@ Dublix is not signed with a paid code-signing certificate, so Windows and macOS 
 
 **Mac:** drag Dublix to **Applications** and open it. On "Apple could not verify…" click **Done**, then ** → System Settings → Privacy & Security → Open Anyway**. Or in Terminal: `xattr -dr com.apple.quarantine /Applications/Dublix.app` (also fixes "is damaged").
 
-**Get started:** **@dublix_uz_bot** → sign in → Settings → Services (key of the service you want, e.g. Google AI Studio — free; manual mode needs none) → New project.
+**Get started:** **@dublix_uz_bot** → sign in → Settings → Models (Whisper is required, the rest optional) → New project.

@@ -37,6 +37,10 @@ jobs:
           echo "== private release fayllari"
           mkdir -p files
           GH_TOKEN="$SRC_TOKEN" gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files -p "*.dmg" -p "*.exe"
+          # doimiy nomlar: sayt havolalari .../releases/latest/download/<nom> har doim oxirgi versiyani beradi
+          cp files/*x64-setup.exe files/Dublix-Windows.exe
+          cp files/*aarch64.dmg files/Dublix-Mac-AppleSilicon.dmg
+          cp files/*x64.dmg files/Dublix-Mac-Intel.dmg
           ls -lh files
           echo "== public release"
           export GH_TOKEN="$PUB_TOKEN"

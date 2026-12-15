@@ -113,7 +113,13 @@ pub fn whisper_lang(code: &str) -> &str {
     }
 }
 
+/// So'zlar orasida bo'sh joy yo'q tillar: whisper.cpp `-sow` ularda butun gapni bitta "so'z" qiladi.
+pub fn no_spaces(lang: &str) -> bool {
+    matches!(lang, "zh" | "ja" | "th" | "lo" | "my" | "km" | "yue" | "bo")
+}
+
 /// Audio -> so'zlar. `vad`: jimlik/musiqani o'tkazib yuborish (asl video uchun).
+/// Xitoy/yapon/tay kabi tillarda token bo'yicha bo'linadi (aks holda kesish va subtitr ishlamaydi).
 #[allow(clippy::too_many_arguments)]
 pub async fn transcribe(
     models_dir: &Path,
@@ -124,6 +130,36 @@ pub async fn transcribe(
     cancel: Option<Arc<AtomicBool>>,
     progress: &(dyn Fn(f32) + Send + Sync),
     log: &Log,
+) -> Result<Transcript> {
+    if let Some(l) = lang.filter(|l| no_spaces(whisper_lang(l))) {
+        return run(models_dir, res_dir, audio, Some(l), vad, cancel, progress, log, false).await;
+    }
+    let t = run(models_dir, res_dir, audio, lang, vad, cancel.clone(), progress, log, true).await?;
+    match (&t.language, lang) {
+        (Some(detected), None) if no_spaces(detected) => {
+            if let Some(l) = log {
+                l(&format!("Til: {detected} — so'zlar orasida bo'sh joy yo'q, token bo'yicha qayta SRT"));
+            }
+            let d = detected.clone();
+            let mut t2 = run(models_dir, res_dir, audio, Some(&d), vad, cancel, progress, log, false).await?;
+            t2.language = Some(d);
+            Ok(t2)
+        }
+        _ => Ok(t),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run(
+    models_dir: &Path,
+    res_dir: &Path,
+    audio: &Path,
+    lang: Option<&str>,
+    vad: bool,
+    cancel: Option<Arc<AtomicBool>>,
+    progress: &(dyn Fn(f32) + Send + Sync),
+    log: &Log,
+    sow: bool,
 ) -> Result<Transcript> {
     if !model_ready(models_dir) {
         bail!("WHISPER_MODEL_MISSING");
@@ -144,11 +180,14 @@ pub async fn transcribe(
         "-m".into(), model_path(models_dir).to_string_lossy().into(),
         "-f".into(), o.clone(),
         "-l".into(), lang.map(whisper_lang).unwrap_or("auto").into(),
-        "-ml".into(), "1".into(), "-sow".into(),
+        "-ml".into(), "1".into(),
         "-oj".into(), "-of".into(), out_base.to_string_lossy().into(),
         "-t".into(), threads.to_string(),
         "-pp".into(), "-sns".into(),
     ];
+    if sow {
+        args.push("-sow".into());
+    }
     let vad_model = res_dir.join(VAD_FILE);
     if vad && vad_model.exists() && std::fs::metadata(&vad_model).map(|m| m.len() > 10_000).unwrap_or(false) {
         args.extend(["--vad".into(), "-vm".into(), vad_model.to_string_lossy().into()]);

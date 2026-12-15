@@ -1,6 +1,6 @@
 [package]
 name = "dublix"
-version = "0.2.6"
+version = "0.3.0"
 edition = "2021"
 description = "Dublix"
 
@@ -18,7 +18,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "fs", "time", "macros", "sync"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "system-proxy", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "rustls-tls-native-roots", "system-proxy", "http2"] }
 hound = "3.5"
 uuid = { version = "1", features = ["v4"] }
 anyhow = "1"
@@ -30,6 +30,12 @@ dirs = "6"
 futures-util = "0.3"
 machine-uid = "0.6"
 sha2 = "0.10"
+tar = "0.4"
+bzip2 = "0.6"
+flate2 = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
+hex = "0.4"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }

@@ -8,12 +8,14 @@ const fileSrc = (p) => T.core.convertFileSrc(p);
 const S = {
   lang: localStorage.getItem("lang") || "uz",
   theme: localStorage.getItem("theme") || "light",
-  auth: null, info: { bot_url: "#" }, keys: {},
+  auth: null, info: { bot_url: "#" },
   route: "projects", projectId: null,
-  langs: [], voices: {}, catalog: null, whisper: { ready: false, dl: null },
+  langs: [], voices: {}, models: null, dl: {}, bench: {}, news: [], plans: null,
   draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz",
-    keepBg: localStorage.getItem("keepBg") !== "0", mode: localStorage.getItem("mode") || "auto",
-    stt: localStorage.getItem("stt") || "local", translator: localStorage.getItem("translator") || "manual", tts: localStorage.getItem("tts") || "google:gemini" },
+    keepBg: localStorage.getItem("keepBg") !== "0",
+    tts: ["edge", "chatterbox", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
+    vc: localStorage.getItem("vc") === "chatterbox-vc" ? "chatterbox-vc" : "none",
+    diarize: localStorage.getItem("diarize") === "1", speakersN: Number(localStorage.getItem("speakersN") || 0) },
   live: {}, running: null,
 };
 const t = (k) => (DICT[S.lang] && DICT[S.lang][k]) || DICT.en[k] || k;
@@ -25,23 +27,12 @@ const errText = (e) => {
     return (DICT[S.lang]["E_" + code] || s).replace("{a}", a || "").replace("{b}", b || "");
   }
   if (s.startsWith("NETWORK")) return t("E_NETWORK");
-  const m = /^(KEY_INVALID|NO_CREDIT|NO_KEY|MODEL_NOT_FOUND):([a-z]+)/.exec(s);
-  if (m) return (DICT[S.lang]["E_" + m[1]] || DICT.en["E_" + m[1]] || s).replace("{p}", provName(m[2]));
-  if (s.startsWith("RATE_LIMIT")) return t("E_RATE_LIMIT");
+  const m = /^(MODEL_MISSING|LANG_NOT_SUPPORTED|EDGE_HTTP):?([a-z0-9_-]*)/.exec(s);
+  if (m) return t("E_" + m[1]).replace("{m}", modelName(m[2]));
   return DICT[S.lang]["E_" + s] || s;
 };
+const modelName = (id) => (id ? t("mname_" + id) : "");
 document.documentElement.dataset.theme = S.theme;
-const PROVIDERS = {
-  google: { name: "Google AI Studio", url: "https://aistudio.google.com/apikey", ph: "AIza…" },
-  elevenlabs: { name: "ElevenLabs", url: "https://elevenlabs.io/app/settings/api-keys", ph: "sk_…" },
-  fal: { name: "fal.ai", url: "https://fal.ai/dashboard/keys", ph: "xxxxxxxx-…:…" },
-  deepseek: { name: "DeepSeek", url: "https://platform.deepseek.com/api_keys", ph: "sk-…" },
-  replicate: { name: "Replicate", url: "https://replicate.com/account/api-tokens", ph: "r8_…" },
-};
-const provName = (p) => (PROVIDERS[p] && PROVIDERS[p].name) || p;
-const hasKey = (p) => !p || !!S.keys[p];
-const engProv = (id) => (id && id.includes(":") ? id.split(":")[0] : id === "local" || id === "manual" ? null : id);
-
 // ------------------------------------------------------------------ DOM yordamchilari
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -71,6 +62,10 @@ const I = {
   film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  news: '<path d="M4 4h13v16H6a2 2 0 0 1-2-2z"/><path d="M17 8h3v10a2 2 0 0 1-2 2"/><path d="M8 8h5M8 12h5M8 16h3"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
 };
 const LOGO = '<svg viewBox="0 0 1024 1024"><path fill-rule="evenodd" d="M296 260 H476 A252 252 0 0 1 476 764 H296 Z M386 350 H476 A162 162 0 0 1 476 674 H386 Z"/></svg>';
 const logo = () => h("div", { class: "logo" }, h("div", { class: "logo-mark", html: LOGO }), "Dublix");
@@ -118,7 +113,7 @@ function authPage() {
     e.preventDefault(); err.textContent = "";
     if (!u.value.trim() || !p.value) return;
     btn.disabled = true;
-    try { S.auth = await invoke("login", { username: u.value, password: p.value }); S.route = "projects"; await refreshKeys(); render(); }
+    try { S.auth = await invoke("login", { username: u.value, password: p.value }); S.route = "projects"; render(); loadNews().then(render); }
     catch (x) { err.textContent = errText(x); }
     finally { btn.disabled = false; }
   } },
@@ -146,13 +141,16 @@ function shell() {
   else if (sub && sub.allowed) subCard = h("div", { class: "sub-card" }, h("div", { class: "t" }, t("sub")),
     h("div", { class: "v" }, h("span", { class: "dot ok" }), sub.plan === "trial" ? t("sub_trial") : t("sub_active")),
     h("div", { class: "small muted" }, S.lang === "ru" || S.lang === "en" ? `${t("sub_until")} ${fmtDate(sub.expires_at)}` : `${fmtDate(sub.expires_at)} ${t("sub_until")}`),
-    h("button", { class: "btn sm block", style: "margin-top:10px", onclick: () => openUrl(S.info.bot_url) }, t("sub_extend")));
+    h("button", { class: "btn sm block", style: "margin-top:10px", onclick: () => go("plans") }, t("sub_extend")));
   else subCard = h("div", { class: "sub-card" }, h("div", { class: "t" }, t("sub")), h("div", { class: "v" }, h("span", { class: "dot bad" }), t("sub_none")),
-    h("button", { class: "btn primary sm block", style: "margin-top:10px", onclick: () => openUrl(S.info.bot_url) }, t("sub_buy")));
+    h("button", { class: "btn primary sm block", style: "margin-top:10px", onclick: () => go("plans") }, t("sub_buy")));
   const name = (sub && sub.username) || S.auth.username || "";
   return h("div", { class: "shell" },
     h("aside", { class: "side" }, logo(),
-      nav("new", "plus", t("nav_new")), nav("projects", "folder", t("nav_projects")), nav("settings", "gear", t("nav_settings")),
+      nav("new", "plus", t("nav_new")), nav("projects", "folder", t("nav_projects")),
+      h("button", { class: "nav" + (S.route === "news" ? " active" : ""), onclick: () => go("news") }, svg(I.news), t("nav_news"),
+        unreadNews() > 0 && h("span", { class: "nav-badge" }, unreadNews())),
+      nav("plans", "tag", t("nav_plans")), nav("support", "help", t("nav_support")), nav("settings", "gear", t("nav_settings")),
       h("div", { class: "side-bottom" }, subCard,
         h("div", { class: "user-row" }, h("div", { class: "avatar" }, name.slice(0, 1)), h("div", { class: "n" }, name),
           h("button", { class: "btn ghost icon-btn", title: t("logout"), onclick: doLogout }, svg(I.logout, 16))))),
@@ -161,13 +159,16 @@ function shell() {
 function go(route, id) { S.route = route; S.projectId = id || null; S.onDropAudio = null; stopAudio(); render(); }
 async function doLogout() {
   await invoke("logout");
-  S.auth = { logged_in: false }; S.live = {}; S.keys = {}; S.voices = {}; S.catalog = null; S.route = "projects";
+  S.auth = { logged_in: false }; S.live = {}; S.voices = {}; S.route = "projects";
   render();
 }
 
 function page() {
   if (S.route === "new") return newPage();
   if (S.route === "settings") return settingsPage();
+  if (S.route === "news") return newsPage();
+  if (S.route === "plans") return plansPage();
+  if (S.route === "support") return supportPage();
   if (S.route === "project") return projectPage();
   return projectsPage();
 }
@@ -233,48 +234,62 @@ function playButton(key, getPath) {
 }
 const voiceSub = (v) => [v.gender === "f" ? t("female") : v.gender === "m" ? t("male") : null, styleName(v.style)].filter(Boolean).join(" · ");
 
-/** Tanlangan TTS modelining ovozlari (keshlanadi). */
-function loadVoices(engine) {
-  const c = S.voices[engine];
+/** Ovozlar ro'yxati (model + til bo'yicha keshlanadi). */
+function loadVoices(engine, lang) {
+  const key = engine + ":" + lang;
+  const c = S.voices[key];
   if (c && (c.list || c.loading)) return c.loading || Promise.resolve();
-  const e = (S.voices[engine] = { loading: null, list: null, err: null });
-  e.loading = invoke("list_voices", { engine }).then((v) => { e.list = v; }).catch((x) => { e.err = x; }).finally(() => { e.loading = null; });
+  const e = (S.voices[key] = { loading: null, list: null, err: null });
+  e.loading = invoke("list_voices", { engine, lang }).then((v) => { e.list = v; }).catch((x) => { e.err = x; }).finally(() => { e.loading = null; });
   return e.loading;
 }
-const voiceName = (engine, id) => { const l = (S.voices[engine] || {}).list || []; const v = l.find((x) => x.id === id); return v ? v.name : id; };
+const voiceLabel = (engine, v) => engine === "chatterbox" ? t(v.id === "clone" ? "voice_clone" : "voice_default") : [v.name, voiceSub(v)].filter(Boolean).join(" · ");
 
 function handleStartError(x) {
   const s = String(x);
   if (s.startsWith("SUB_")) subExpiredModal();
   else if (s === "SESSION_EXPIRED") { S.auth = { logged_in: false }; render(); toast(t("E_SESSION_EXPIRED"), true); }
-  else if (s.startsWith("NO_KEY:")) modal({ title: t("need_key_t"), text: errText(s), actions: [{ label: t("close") }, { label: t("open_settings"), cls: "primary", fn: () => go("settings") }] });
+  else if (s.startsWith("MODEL_MISSING:")) modal({ title: t("model_missing_t"), text: t("model_missing_d").replace("{m}", modelName(s.split(":")[1])),
+    actions: [{ label: t("close") }, { label: t("open_models"), cls: "primary", fn: () => go("settings") }] });
   else toast(errText(x), true);
 }
 
-async function loadCatalog(force) {
-  if (S.catalog && !force) return S.catalog;
-  if (!S._catLoading) S._catLoading = invoke("catalog").then((c) => { S.catalog = c; S.whisper.ready = c.whisper && c.whisper.ready; return c; }).finally(() => { S._catLoading = null; });
-  return S._catLoading;
+/** Modellar holati (Sozlamalar va yangi loyiha sahifasi uchun). */
+async function loadModels(force) {
+  if (S.models && !force) return S.models;
+  if (!S._mLoading) S._mLoading = invoke("models_status").then((m) => { S.models = m; return m; }).finally(() => { S._mLoading = null; });
+  return S._mLoading;
 }
-const usd = (x) => (x < 0.1 ? "<$0.10" : "$" + x.toFixed(2));
-
-/** Bosqich uchun tanlov (SRT / tarjima / TTS). Kaliti yo'q variantlar o'chiq. */
-function engineSelect(items, value, onChange) {
-  const sel = h("select", { class: "input", onchange: (e) => onChange(e.target.value) },
-    items.map((it) => h("option", { value: it.id, selected: it.id === value, disabled: it.disabled }, it.text)));
-  return sel;
+const mInfo = (id) => ((S.models && S.models.models) || []).find((m) => m.id === id) || {};
+const installed = (id) => !id || !!mInfo(id).installed;
+const fmtDur = (min) => min < 60 ? `${Math.max(1, Math.round(min))} ${t("minutes")}` : `${(min / 60).toFixed(min < 600 ? 1 : 0)} ${S.lang === "ru" ? "ч" : S.lang === "en" ? "h" : "soat"}`;
+/** Model tezligi: o'lchangan bo'lsa o'sha, bo'lmasa taxminiy (GPU bor-yo'qligiga qarab). */
+function rtfOf(id) {
+  const m = mInfo(id);
+  if (m.bench && m.bench.rtf) return { v: m.bench.rtf, measured: true };
+  const gpu = S.models && (S.models.device === "cuda" || S.models.device === "mps" || S.models.gpu === "nvidia" || S.models.gpu === "apple");
+  return { v: gpu ? m.rtf_gpu : m.rtf_cpu, measured: false };
+}
+/** Tanlangan sozlamalar bo'yicha 1 soatlik video uchun taxminiy vaqt (daqiqa). Nutq ~75% deb olinadi. */
+function estimate(d) {
+  if (!S.models) return null;
+  const sep = ((S.models.bench || {}).separator || {}).rtf;
+  const parts = [];
+  let measured = true;
+  const add = (id, minutes) => { const r = rtfOf(id); if (!r.measured) measured = false; parts.push(r.v * minutes); };
+  add("whisper", 60 + 45);                       // asl video + TTS'ni qayta SRT
+  if (d.diarize) add("diarization", 60);
+  if (d.tts === "edge") add("edge", 45);
+  if (d.tts === "chatterbox") add("chatterbox-multi", 45);
+  if (d.vc !== "none") add("chatterbox-vc", 45);
+  if (d.keepBg) parts.push((sep || 0.15) * 60);
+  parts.push(6);                                  // video yig'ish
+  return { minutes: parts.reduce((a, b) => a + b, 0), measured };
 }
 
 function newPage() {
   const d = S.draft;
   const wrap = h("div", { class: "page" }, head(t("new_title"), t("new_sub")));
-
-  // rejim
-  const MODES = [["auto", "mode_auto", "mode_auto_d"], ["manual", "mode_manual", "mode_manual_d"], ["pro", "mode_pro", "mode_pro_d"]];
-  const modeBox = h("div", { class: "modes" }, MODES.map(([k, title, desc]) =>
-    h("button", { class: "mode" + (d.mode === k ? " on" : ""), onclick: () => { d.mode = k; localStorage.setItem("mode", k); render(); } },
-      h("div", { class: "row" }, h("b", { class: "grow" }, t(title)), k === "manual" && h("span", { class: "free-tag" }, t("free"))),
-      h("span", { class: "muted small" }, t(desc)))));
 
   // manba
   const srcBody = h("div", {});
@@ -301,50 +316,64 @@ function newPage() {
   const nameInp = h("input", { class: "input", placeholder: t("name_ph"), value: d.name, oninput: (e) => (d.name = e.target.value) });
 
   // til
-  const langSel = h("select", { class: "input", onchange: (e) => { d.lang = e.target.value; localStorage.setItem("dubLang", d.lang); stopAudio(); } },
+  const langSel = h("select", { class: "input", onchange: (e) => { d.lang = e.target.value; localStorage.setItem("dubLang", d.lang); stopAudio(); drawOpts(); } },
     S.langs.map((l) => h("option", { value: l.code, selected: l.code === d.lang }, `${l.name} — ${l.english}`)));
 
-  // modellar (SRT / tarjima / TTS)
-  const models = h("div", {}, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
-  const keyNote = (p) => (hasKey(p) ? "" : `  (${t("no_key_short")})`);
-  const drawModels = (c) => {
-    const pro = d.mode === "pro", manual = d.mode === "manual";
-    const stt = c.stt.map((e) => ({ id: e.id, disabled: !e.available || (pro && !e.diarize),
-      text: (e.id === "local" ? t("stt_local") : `${e.label} · ${provName(e.provider)}`) + (e.id === "local" ? "" : keyNote(e.provider)) + (pro && !e.diarize ? `  (${t("no_diarize")})` : "") }));
-    if (stt.find((x) => x.id === d.stt && x.disabled) || !stt.find((x) => x.id === d.stt)) { const ok = stt.find((x) => !x.disabled); d.stt = ok ? ok.id : d.stt; }
-    const trs = [{ id: "manual", text: t("tr_manual") }].concat([...c.translators].sort((a, b) => (b.available - a.available))
-      .map((e) => ({ id: e.id, disabled: !e.available, text: `${e.label} · ${provName(e.provider)} — ≈ ${usd(e.usd_per_hour)} / ${t("per_hour")}${keyNote(e.provider)}` })));
-    if (!trs.find((x) => x.id === d.translator && !x.disabled)) d.translator = "manual";
-    const tts = c.tts.map((e) => ({ id: e.id, disabled: !e.available, text: `${e.label} · ${provName(e.provider)}${keyNote(e.provider)}` }));
-    if (!tts.find((x) => x.id === d.tts && !x.disabled)) { const ok = tts.find((x) => !x.disabled); if (ok) d.tts = ok.id; }
-    const save = (k) => (v) => { d[k] = v; localStorage.setItem(k, v); drawModels(c); };
-    const row = (label, hint, sel) => h("div", { class: "field" }, h("label", {}, label), sel, hint && h("div", { class: "hint", style: "margin-top:6px" }, hint));
-    const anyKey = Object.values(S.keys).some(Boolean);
-    models.replaceChildren(...[
-      row(t("stage_stt"), d.stt === "local" ? (S.whisper.ready ? t("stt_local_ready") : t("stt_local_dl")) : pro ? t("stt_pro_hint") : null, engineSelect(stt, d.stt, save("stt"))),
-      !manual && row(t("stage_tr"), d.translator === "manual" ? t("tr_manual_hint") : t("tr_price_hint"), engineSelect(trs, d.translator, save("translator"))),
-      !manual && row(t("stage_tts"), null, engineSelect(tts, d.tts, save("tts"))),
-      manual && h("p", { class: "desc", style: "margin:0" }, t("how_manual_d")),
-      !manual && !anyKey && h("div", { class: "notice", style: "margin-top:10px" }, h("div", { class: "grow" }, h("b", {}, t("need_key_t")), h("span", { class: "muted small" }, t("need_key_sub"))),
-        h("button", { class: "btn primary sm", onclick: () => go("settings") }, t("open_settings")))].filter(Boolean));
+  // sozlamalar: gapiruvchilar, TTS, STS
+  const opts = h("div", {});
+  const save = (k, ls, v) => { d[k] = v; localStorage.setItem(ls, typeof v === "boolean" ? (v ? "1" : "0") : String(v)); drawOpts(); };
+  const missing = (ids) => ids.filter((x) => x && !installed(x));
+  const missNote = (ids) => {
+    const m = missing(ids);
+    if (!m.length || !S.models) return null;
+    return h("div", { class: "notice", style: "margin-top:8px" },
+      h("div", { class: "grow small" }, t("model_missing_d").replace("{m}", m.map(modelName).join(", "))),
+      h("button", { class: "btn sm", onclick: () => go("settings") }, t("open_models")));
   };
-  loadCatalog().then(drawModels).catch((x) => models.replaceChildren(h("div", { class: "err" }, errText(x))));
+  const field = (label, hint, ctl, extra) => h("div", { class: "field" }, h("label", {}, label), ctl, hint && h("div", { class: "hint", style: "margin-top:6px" }, hint), extra);
+  const estBox = h("div", { class: "est" });
+  function drawOpts() {
+    const lang = S.langs.find((l) => l.code === d.lang) || {};
+    if (d.tts === "chatterbox" && !lang.chatterbox) d.tts = "edge";
+    const ttsSel = h("select", { class: "input", onchange: (e) => save("tts", "tts2", e.target.value) },
+      [["edge", "tts_edge"], ["chatterbox", "tts_chatterbox"], ["upload", "tts_upload"]].map(([v, k]) =>
+        h("option", { value: v, selected: d.tts === v, disabled: v === "chatterbox" && !lang.chatterbox },
+          t(k) + (v === "chatterbox" && !lang.chatterbox ? ` (${t("tts_cb_nolang")})` : ""))));
+    const vcSel = h("select", { class: "input", onchange: (e) => save("vc", "vc", e.target.value) },
+      [["none", "vc_none"], ["chatterbox-vc", "vc_cb"]].map(([v, k]) => h("option", { value: v, selected: d.vc === v }, t(k))));
+    const spSel = h("select", { class: "input", style: "max-width:200px", disabled: !d.diarize, onchange: (e) => save("speakersN", "speakersN", Number(e.target.value)) },
+      [0, 2, 3, 4, 5, 6, 8].map((n) => h("option", { value: n, selected: d.speakersN === n }, n ? String(n) : t("auto"))));
+    const diarSeg = h("div", { class: "seg", style: "margin:0" }, [[true, "keep_bg_yes"], [false, "keep_bg_no"]].map(([v, l]) =>
+      h("button", { class: d.diarize === v ? "on" : "", onclick: () => save("diarize", "diarize", v) }, t(l))));
+    opts.replaceChildren(...[
+      h("div", { class: "row", style: "align-items:flex-start;margin-bottom:14px" },
+        h("div", { class: "grow" }, h("b", {}, t("diarize")), h("p", { class: "desc", style: "margin:4px 0 0" }, t("diarize_d"))), diarSeg),
+      d.diarize && field(t("speakers_n"), null, spSel, missNote(["diarization"])),
+      field(t("tts_engine"), null, ttsSel, missNote(d.tts === "chatterbox" ? ["engine", "chatterbox-multi"] : [])),
+      field(t("vc_engine"), t("vc_hint"), vcSel, missNote(d.vc !== "none" ? ["engine", "chatterbox-vc"] : [])),
+      missNote(["whisper"])].filter(Boolean));
+    const est = estimate(d);
+    estBox.replaceChildren(...(est ? [svg(I.cpu, 16), h("span", {}, `${t("est_time")}: `), h("b", {}, "≈ " + fmtDur(est.minutes)),
+      h("span", { class: "muted small" }, " · " + (est.measured ? t("est_measured") : t("est_guess") + " — " + t("est_none")))] : []));
+  }
+  loadModels().then(drawOpts).catch(() => drawOpts());
+  drawOpts();
 
-  // fon ovozi: savol + sababi
+  // fon ovozi
   const bgSeg = h("div", { class: "seg", style: "margin:0" }, [[true, "keep_bg_yes"], [false, "keep_bg_no"]].map(([v, l]) =>
-    h("button", { class: d.keepBg === v ? "on" : "", onclick: (e) => { d.keepBg = v; localStorage.setItem("keepBg", v ? "1" : "0"); [...bgSeg.children].forEach((b) => b.classList.remove("on")); e.target.classList.add("on"); } }, t(l))));
+    h("button", { class: d.keepBg === v ? "on" : "", onclick: (e) => { d.keepBg = v; localStorage.setItem("keepBg", v ? "1" : "0"); [...bgSeg.children].forEach((b) => b.classList.remove("on")); e.target.classList.add("on"); drawOpts(); } }, t(l))));
 
   const startBtn = h("button", { class: "btn primary lg", onclick: start }, t("start"));
   async function start() {
     if (d.kind === "file" ? !d.file : !d.url) return toast(t("select_source"), true);
-    const need = [d.stt].concat(d.mode === "manual" ? [] : [d.translator, d.tts]).map(engProv).filter(Boolean);
-    const miss = need.find((p) => !hasKey(p));
-    if (miss) return handleStartError("NO_KEY:" + miss);
-    if (d.mode === "pro" && d.stt === "local") return toast(t("E_PRO_NEEDS_CLOUD_STT"), true);
+    await loadModels(true).catch(() => {});
+    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], d.tts === "chatterbox" ? ["engine", "chatterbox-multi"] : [], d.vc !== "none" ? ["engine", "chatterbox-vc"] : []);
+    const miss = missing(need);
+    if (miss.length) return handleStartError("MODEL_MISSING:" + miss[0]);
     startBtn.disabled = true; startBtn.textContent = t("starting");
     try {
       const p = await invoke("create_project", { name: d.name, sourceKind: d.kind, source: d.kind === "file" ? d.file : d.url,
-        targetLang: d.lang, voice: null, keepBackground: d.keepBg, mode: d.mode, stt: d.stt, translator: d.translator, tts: d.tts });
+        targetLang: d.lang, keepBackground: d.keepBg, tts: d.tts, vc: d.vc, diarize: d.diarize, speakersN: d.speakersN });
       try { await invoke("start_project", { id: p.id }); }
       catch (x) { handleStartError(x); go("project", p.id); return; }
       S.draft = { ...d, file: null, url: "", name: "" };
@@ -355,15 +384,15 @@ function newPage() {
   }
 
   wrap.append(...[
-    h("div", { class: "card" }, h("h3", { style: "margin-bottom:12px" }, t("mode")), modeBox),
+    h("div", { class: "card" }, h("div", { class: "row" }, h("h3", { class: "grow" }, t("mode_simple")), h("span", { class: "free-tag" }, "v" + (S.info.version || ""))),
+      h("p", { class: "desc", style: "margin:6px 0 0" }, t("mode_simple_d"))),
     h("div", { class: "card" }, h("h3", { style: "margin-bottom:14px" }, t("source")), seg, srcBody,
       h("div", { class: "field", style: "margin:18px 0 0" }, h("label", {}, t("name")), nameInp)),
     h("div", { class: "card" }, h("h3", {}, t("dub_lang")), h("p", { class: "desc" }, t("dub_lang_hint")), langSel),
-    h("div", { class: "card" }, h("h3", {}, t("models")), h("p", { class: "desc" }, t("models_hint")), models),
-    h("div", { class: "card" }, h("h3", {}, t("voice")), h("p", { class: "desc", style: "margin:0" }, d.mode === "manual" ? t("voice_manual") : t("voice_later"))),
+    h("div", { class: "card" }, h("h3", { style: "margin-bottom:14px" }, t("dub_settings")), opts),
     h("div", { class: "card" }, h("div", { class: "row" },
       h("div", { class: "grow" }, h("h3", {}, t("keep_bg_q")), h("p", { class: "desc", style: "margin:0" }, t("keep_bg_why"))), bgSeg)),
-    h("div", { class: "sticky-foot" }, startBtn)].filter(Boolean));
+    h("div", { class: "sticky-foot" }, estBox, startBtn)].filter(Boolean));
   return wrap;
 }
 
@@ -393,17 +422,19 @@ function waitingCard(p, redraw) {
   const box = h("div", { class: "card wait-card" });
   if (w.kind === "voices") {
     const chosen = { ...(p.voices || {}) };
-    const eng = p.tts;
+    const eng = p.tts, key = eng + ":" + p.target_lang;
     const list = h("div", { class: "speakers" });
-    const single = p.mode !== "pro";
+    const single = !p.diarize;
     const drawList = () => {
-      const vs = S.voices[eng] || {};
-      if (vs.err) { list.replaceChildren(h("div", { class: "err" }, errText(vs.err)), h("button", { class: "btn sm", onclick: () => { delete S.voices[eng]; loadVoices(eng).then(drawList); drawList(); } }, t("retry"))); return; }
+      const vs = S.voices[key] || {};
+      if (vs.err) { list.replaceChildren(h("div", { class: "err" }, errText(vs.err)), h("button", { class: "btn sm", onclick: () => { delete S.voices[key]; loadVoices(eng, p.target_lang).then(drawList); drawList(); } }, t("retry"))); return; }
       if (!vs.list) { list.replaceChildren(h("div", { class: "row muted" }, h("div", { class: "spin" }), "…")); return; }
+      if (!vs.list.length) { list.replaceChildren(h("div", { class: "err" }, t("E_LANG_NOT_SUPPORTED"))); return; }
       list.replaceChildren(...p.speakers.map((sp, i) => {
+        if (eng === "chatterbox" && !chosen[sp.id]) chosen[sp.id] = "clone";
         const sel = h("select", { class: "input", onchange: (e) => { chosen[sp.id] = e.target.value; stopAudio(); } },
-          h("option", { value: "" }, "— " + t("choose_voice") + " —"),
-          vs.list.map((v) => h("option", { value: v.id, selected: chosen[sp.id] === v.id }, [v.name, voiceSub(v)].filter(Boolean).join(" · "))));
+          eng !== "chatterbox" && h("option", { value: "" }, "— " + t("choose_voice") + " —"),
+          vs.list.map((v) => h("option", { value: v.id, selected: chosen[sp.id] === v.id }, voiceLabel(eng, v))));
         return h("div", { class: "speaker" },
           h("div", { class: "av" }, single ? "🎙" : i + 1),
           h("div", { class: "grow" }, h("div", { class: "nm" }, single ? t("voice") : `${t("speaker")} ${i + 1}`),
@@ -413,9 +444,10 @@ function waitingCard(p, redraw) {
             playButton("pv:" + sp.id, async () => { if (!chosen[sp.id]) throw t("choose_voice"); return invoke("preview_voice", { engine: eng, voice: chosen[sp.id], lang: p.target_lang }); })));
       }));
     };
-    loadVoices(eng).then(drawList);
+    loadVoices(eng, p.target_lang).then(drawList);
     drawList();
     box.append(h("h3", {}, single ? t("w_voice1_t") : t("w_voices_t")), h("p", { class: "desc" }, single ? t("w_voice1_d") : t("w_voices_d")), list,
+      p.vc !== "none" && h("p", { class: "hint", style: "margin:10px 0 0" }, t("vc_hint")),
       h("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" }, h("button", { class: "btn primary", onclick: async () => {
         if (p.speakers.some((sp) => !chosen[sp.id])) return toast(t("E_NO_VOICE"), true);
         try { await invoke("submit_voices", { id: p.id, voices: chosen }); await resume(); } catch (x) { toast(errText(x), true); }
@@ -425,7 +457,7 @@ function waitingCard(p, redraw) {
   if (w.kind === "translation" || w.kind === "audio") {
     const partN = (w.part || 0) + 1;
     const total = (p.parts || []).length;
-    const manualMode = p.mode === "manual";
+    const manualMode = p.tts === "upload";
     box.append(h("div", { class: "row" }, h("span", { class: "badge running" }, `${t("part")} ${partN} / ${total}`),
       manualMode ? h("div", { class: "steps-mini grow" }, h("span", { class: w.kind === "translation" ? "on" : "done" }, "1. " + t("w_tr_short")), h("span", { class: w.kind === "audio" ? "on" : "" }, "2. " + t("w_audio_short")))
         : h("div", { class: "grow muted small" }, t("w_tr_auto_note"))));
@@ -439,7 +471,7 @@ function waitingCard(p, redraw) {
         body.replaceChildren(
           h("h3", { style: "margin-top:14px" }, manualMode ? t("w_tr_t") : t("w_tr_short")), h("p", { class: "desc" }, t("w_tr_d").replace("{n}", info.count)),
           copyBlock(info.prompt, 9),
-          linkBtns([["Gemini", "https://gemini.google.com/app"], ["ChatGPT", "https://chatgpt.com/"], ["Claude", "https://claude.ai/new"]]),
+          linkBtns([["ChatGPT", "https://chatgpt.com/"], ["Gemini", "https://gemini.google.com/app"], ["DeepSeek", "https://chat.deepseek.com/"], ["Claude", "https://claude.ai/new"]]),
           h("h3", { style: "margin-top:20px" }, t("w_tr_paste")), paste, err,
           h("div", { class: "row", style: "justify-content:flex-end;margin-top:12px" }, h("button", { class: "btn primary", onclick: async () => {
             err.textContent = "";
@@ -493,7 +525,7 @@ function projectPage() {
 
     const STAGES = p.keep_background === false ? STAGES_ALL.filter((x) => x !== "separate") : STAGES_ALL;
     const si = STAGES.indexOf(stage === "part_done" ? "render" : stage);
-    const modeLabel = t("mode_" + (p.mode || "auto"));
+    const modeLabel = t("mode_simple");
     const out = [];
     out.push(h("button", { class: "back", onclick: () => go("projects") }, svg(I.back, 16), t("back")));
     out.push(head(p.name, [modeLabel, langName(p.target_lang), p.keep_background === false ? t("no_bg") : null,
@@ -541,8 +573,12 @@ function toggleVideo(el, path) {
 function resultCard(path, title, id) {
   const subBox = h("div", { class: "row wrap", style: "margin-top:12px" });
   if (id) {
-    subBox.append(h("span", { class: "muted small" }, t("subtitles") + ":"),
-      h("button", { class: "btn sm", onclick: async () => { try { if (await invoke("save_srt", { id })) toast(t("saved")); } catch (x) { toast(errText(x), true); } } }, t("sub_srt")));
+    const srtBtn = h("button", { class: "btn sm", id: "srt-btn", onclick: async () => {
+      srtBtn.disabled = true; srtBtn.textContent = t("srt_making");
+      try { if (await invoke("save_srt", { id })) toast(t("saved")); } catch (x) { toast(errText(x), true); }
+      finally { srtBtn.disabled = false; srtBtn.textContent = t("sub_srt"); }
+    } }, t("sub_srt"));
+    subBox.append(h("span", { class: "muted small" }, t("subtitles") + ":"), srtBtn);
   }
   return h("div", { class: "card result" },
     h("div", { class: "row" }, h("h3", { class: "grow" }, title),
@@ -555,59 +591,71 @@ function resultCard(path, title, id) {
 }
 
 // ---------- sozlamalar
-function keyCard(prov) {
-  const info = PROVIDERS[prov];
-  const has = !!S.keys[prov];
-  const inp = h("input", { class: "input", type: "password", placeholder: has ? "••••••••••••••••" : info.ph, spellcheck: "false", autocomplete: "off" });
-  const err = h("div", { class: "err" });
-  const saveBtn = h("button", { class: "btn primary", onclick: async () => {
-    err.textContent = ""; if (!inp.value.trim()) return;
-    saveBtn.disabled = true; saveBtn.textContent = t("starting");
-    try { await invoke("set_provider_key", { provider: prov, value: inp.value }); await refreshKeys(); S.catalog = null; S.voices = {}; toast(t("key_saved")); render(); }
-    catch (x) { err.textContent = errText(x); }
-    finally { saveBtn.disabled = false; saveBtn.textContent = t("key_save"); }
-  } }, t("key_save"));
-  return h("div", { class: "card" },
-    h("div", { class: "row" }, h("h3", { class: "grow" }, info.name), has && h("span", { class: "badge done" }, "● " + t("key_ok"))),
-    h("p", { class: "desc" }, t("key_use_" + prov)),
-    h("div", { class: "row" }, h("div", { class: "grow" }, inp), saveBtn), err,
-    h("div", { class: "row" },
-      h("button", { class: "btn sm ghost", onclick: () => openUrl(info.url) }, svg(I.link, 14), t("key_get")),
-      has && h("button", { class: "btn sm ghost danger", onclick: async () => { await invoke("remove_provider_key", { provider: prov }); await refreshKeys(); S.catalog = null; S.voices = {}; render(); } }, t("key_remove"))));
+const STEP = { download: "step_download", extract: "step_extract", python: "step_python", torch: "step_torch", packages: "step_packages", check: "step_check", fetch: "step_fetch" };
+function modelCard(m) {
+  const dl = S.dl[m.id];
+  const busy = S.models && S.models.busy;
+  const gpuName = t("dev_" + ((S.models && S.models.gpu) || "none"));
+  const desc = t("mdesc_" + m.id).replace("{dev}", gpuName);
+  const r = rtfOf(m.id);
+  const speed = m.kind !== "engine" && r.v ? h("span", { class: "muted small" }, `${t("m_speed")}: ${t("m_rtf").replace("{t}", fmtDur(r.v * 60))} · ${r.measured ? t("m_measured") : t("m_guess")}`) : null;
+  const tags = h("div", { class: "row wrap", style: "gap:6px" },
+    m.installed ? h("span", { class: "badge done" }, "● " + t("m_installed")) : h("span", { class: "badge" }, t("m_not_installed")),
+    m.recommended && h("span", { class: "free-tag" }, t("m_recommended")),
+    m.online && h("span", { class: "badge" }, t("m_online")),
+    m.needs_engine && h("span", { class: "badge" }, t("m_needs_engine")),
+    m.size_mb > 0 && h("span", { class: "muted small" }, m.size_mb >= 1000 ? `~${(m.size_mb / 1024).toFixed(1)} GB` : `~${m.size_mb} MB`));
+  let action;
+  if (dl) {
+    const pct = dl.total ? dl.done / dl.total : 0;
+    action = h("div", { style: "min-width:260px" },
+      h("div", { class: "row" }, h("div", { class: "grow small" }, t(STEP[dl.step] || "step_download") +
+        (dl.total ? ` · ${Math.round(dl.done / 1048576)} / ${Math.round(dl.total / 1048576)} MB` : " …")),
+        h("button", { class: "btn sm ghost", onclick: () => invoke("cancel_install") }, t("cancel"))),
+      h("div", { class: "bar", style: "margin-top:8px" }, h("i", { style: `width:${dl.total ? pct * 100 : 15}%` })));
+  } else if (m.builtin) {
+    action = h("span", { class: "muted small" }, t("m_builtin"));
+  } else if (m.installed) {
+    action = h("button", { class: "btn sm ghost danger", disabled: !!busy, onclick: () => modal({ title: t("m_remove_q"), text: t("m_remove_d"),
+      actions: [{ label: t("no") }, { label: t("m_remove"), cls: "primary", fn: async () => { try { await invoke("remove_model", { id: m.id }); await loadModels(true); render(); } catch (x) { toast(errText(x), true); } } }] }) }, t("m_remove"));
+  } else {
+    action = h("button", { class: "btn primary sm", disabled: !!busy, onclick: async () => {
+      S.dl[m.id] = { step: "download", done: 0, total: 0 }; render();
+      try { await invoke("install_model", { id: m.id }); toast("✓ " + t("mname_" + m.id)); }
+      catch (x) { if (String(x) !== "CANCELED") toast(errText(x), true); }
+      finally { delete S.dl[m.id]; await loadModels(true); render(); }
+    } }, t("m_download"));
+  }
+  return h("div", { class: "card model-card", id: "mc-" + m.id },
+    h("div", { class: "row", style: "align-items:flex-start" },
+      h("div", { class: "grow" }, h("h3", {}, t("mname_" + m.id)), h("p", { class: "desc", style: "margin:4px 0 8px" }, desc), tags, speed && h("div", { style: "margin-top:6px" }, speed)),
+      action));
 }
 
-function whisperCard() {
-  const w = S.whisper;
-  const body = h("div", {});
+function modelsSection() {
+  const box = h("div", {}, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
   const draw = () => {
-    body.replaceChildren();
-    if (w.ready) { body.append(h("span", { class: "badge done" }, "● " + t("whisper_ready"))); return; }
-    if (w.dl) {
-      const pct = w.dl.total ? w.dl.done / w.dl.total : 0;
-      body.append(h("div", { class: "row" }, h("div", { class: "grow small" }, `${Math.round(w.dl.done / 1048576)} / ${Math.round((w.dl.total || 0) / 1048576)} MB`),
-        h("button", { class: "btn sm ghost", onclick: () => invoke("cancel_whisper") }, t("cancel"))),
-      h("div", { class: "bar", style: "margin-top:8px" }, h("i", { style: `width:${pct * 100}%` })));
-      return;
-    }
-    body.append(h("button", { class: "btn primary", onclick: async () => {
-      w.dl = { done: 0, total: 0 }; draw();
-      try { await invoke("download_whisper"); w.ready = true; toast(t("whisper_ready")); }
-      catch (x) { toast(errText(x), true); }
-      finally { w.dl = null; S.catalog = null; draw(); }
-    } }, t("whisper_dl")));
+    const ms = (S.models && S.models.models) || [];
+    const busy = S.models && S.models.busy;
+    const benchBtn = h("button", { class: "btn", disabled: !!busy || S.benching, onclick: async () => {
+      S.benching = true; S.bench = {}; render();
+      try { S.models = await invoke("bench_models"); } catch (x) { if (String(x) !== "CANCELED") toast(errText(x), true); }
+      finally { S.benching = false; await loadModels(true); render(); }
+    } }, svg(I.cpu, 15), S.benching ? t("bench_running") : t("bench_btn"));
+    box.replaceChildren(
+      h("div", { class: "row", style: "margin:4px 0 4px" }, h("h3", { class: "grow", style: "font-size:15px" }, t("models_title")), benchBtn),
+      h("p", { class: "desc" }, t("models_desc") + " " + t("bench_d")),
+      ...ms.map(modelCard));
   };
-  draw();
-  body._draw = draw;
-  return h("div", { class: "card", id: "whisper-card" }, h("h3", {}, t("whisper_t")), h("p", { class: "desc" }, t("whisper_d")), body);
+  loadModels(true).then(draw).catch((x) => box.replaceChildren(h("div", { class: "err" }, errText(x))));
+  if (S.models) draw();
+  return box;
 }
 
 function settingsPage() {
   const wrap = h("div", { class: "page" }, head(t("settings_title")));
-  invoke("whisper_status").then((s) => { if (s.ready !== S.whisper.ready) { S.whisper.ready = s.ready; const c = document.getElementById("whisper-card"); if (c) c.replaceWith(whisperCard()); } }).catch(() => {});
   wrap.append(
-    h("h3", { style: "margin:4px 0 4px;font-size:15px" }, t("keys_title")), h("p", { class: "desc" }, t("keys_desc")),
-    ...Object.keys(PROVIDERS).map(keyCard),
-    whisperCard(),
+    modelsSection(),
     h("div", { class: "card" }, h("h3", { style: "margin-bottom:12px" }, t("ui_lang")), langPills()),
     h("div", { class: "card" }, h("h3", { style: "margin-bottom:12px" }, t("theme")), h("p", { class: "desc" }, " "),
       h("div", { class: "row" }, [["light", "light"], ["dark", "dark"]].map(([k, l]) =>
@@ -619,17 +667,96 @@ function settingsPage() {
   return wrap;
 }
 
-// ------------------------------------------------------------------ hodisalar
-async function refreshKeys() {
-  try { const l = await invoke("provider_keys"); S.keys = Object.fromEntries(l.map((x) => [x.id, x.has_key])); } catch { S.keys = {}; }
+// ---------- yangiliklar
+const seenNews = () => Number(localStorage.getItem("newsSeen") || 0);
+const unreadNews = () => S.news.filter((n) => n.id > seenNews()).length;
+async function loadNews() {
+  try { const r = await invoke("list_news"); S.news = (r && r.news) || []; } catch { /* internet yo'q */ }
+}
+function newsPage() {
+  const wrap = h("div", { class: "page" }, head(t("news_title"), t("news_sub")));
+  const body = h("div", {}, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
+  wrap.append(body);
+  loadNews().then(() => {
+    const top = S.news.length ? S.news[0].id : 0;
+    if (top > seenNews()) { localStorage.setItem("newsSeen", String(top)); setTimeout(render, 0); }
+    if (!S.news.length) { body.replaceChildren(h("div", { class: "empty" }, h("div", { class: "big" }, svg(I.news, 24)), h("h3", {}, t("news_empty")))); return; }
+    body.replaceChildren(...S.news.map((n) => h("div", { class: "card news-item" },
+      h("div", { class: "muted small", style: "margin-bottom:8px" }, fmtDate(n.created_at)),
+      h("div", { class: "news-text" }, n.text))));
+  });
+  return wrap;
 }
 
-T.event.listen("whisper", (e) => {
+// ---------- tariflar
+function plansPage() {
+  const wrap = h("div", { class: "page" }, head(t("plans_title"), t("plans_sub")));
+  const body = h("div", { class: "plans" }, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
+  wrap.append(body);
+  invoke("list_plans").then((r) => {
+    S.plans = r;
+    const money = (n) => n.toLocaleString("ru-RU").replace(/,/g, " ") + (S.lang === "ru" ? " сум" : S.lang === "en" ? " UZS" : " so‘m");
+    body.replaceChildren(...(r.plans || []).map((p) => h("button", { class: "card plan", onclick: () => openUrl(r.bot_url || S.info.bot_url) },
+      h("div", { class: "muted small" }, `${p.days} ${t("days")}`),
+      h("h3", {}, p.title[S.lang] || p.title.uz),
+      h("div", { class: "price" }, money(p.price)),
+      h("span", { class: "btn primary sm", style: "margin-top:12px" }, t("plan_buy")))));
+  }).catch((x) => body.replaceChildren(h("div", { class: "err" }, errText(x)),
+    h("button", { class: "btn primary", style: "margin-top:12px", onclick: () => openUrl(S.info.bot_url) }, t("open_bot"))));
+  return wrap;
+}
+
+// ---------- yordam (support)
+function supportPage() {
+  const wrap = h("div", { class: "page" }, head(t("support_title"), t("support_sub")));
+  const thread = h("div", { class: "chat" }, h("div", { class: "row muted" }, h("div", { class: "spin" }), "…"));
+  const ta = h("textarea", { class: "input", rows: 3, placeholder: t("support_ph"), maxlength: 2000 });
+  const send = h("button", { class: "btn primary", onclick: async () => {
+    const text = ta.value.trim();
+    if (!text) return;
+    send.disabled = true;
+    try { await invoke("support_send", { text }); ta.value = ""; toast(t("support_sent")); await load(); }
+    catch (x) { toast(errText(x), true); }
+    finally { send.disabled = false; }
+  } }, t("support_send"));
+  const fmt = (ts) => { const d = new Date(ts * 1000); return `${fmtDate(ts)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  async function load() {
+    try {
+      const r = await invoke("support_thread");
+      const ms = (r && r.messages) || [];
+      if (!ms.length) { thread.replaceChildren(h("div", { class: "muted", style: "padding:18px;text-align:center" }, t("support_empty"))); return; }
+      thread.replaceChildren(...ms.map((m) => h("div", { class: "msg " + (m.sender === "admin" ? "them" : "me") },
+        h("div", { class: "who" }, (m.sender === "admin" ? t("support_admin") : t("support_you")) + " · " + fmt(m.created_at)),
+        h("div", { class: "txt" }, m.text))));
+      thread.scrollTop = thread.scrollHeight;
+    } catch (x) { thread.replaceChildren(h("div", { class: "err" }, errText(x))); }
+  }
+  load();
+  // ochiq turganida javoblarni tekshirib turamiz
+  const timer = setInterval(() => { if (S.route !== "support" || !document.body.contains(thread)) { clearInterval(timer); return; } load(); }, 30000);
+  wrap.append(h("div", { class: "card" }, thread, h("div", { style: "margin-top:12px" }, ta),
+    h("div", { class: "row", style: "justify-content:flex-end;margin-top:10px" }, send)));
+  return wrap;
+}
+
+// ------------------------------------------------------------------ hodisalar
+T.event.listen("model", (e) => {
   const v = e.payload || {};
-  if (v.ready) S.whisper.ready = true; else if (S.whisper.dl) S.whisper.dl = { done: v.done, total: v.total };
-  const c = document.getElementById("whisper-card");
-  const b = c && c.lastChild;
-  if (b && b._draw) b._draw();
+  if (v.ready || v.error) { delete S.dl[v.id]; return; }
+  S.dl[v.id] = { step: v.step, done: v.done, total: v.total };
+  if (S.route !== "settings") return;
+  const old = document.getElementById("mc-" + v.id);
+  const m = mInfo(v.id);
+  if (old && m.id) old.replaceWith(modelCard(m));
+});
+T.event.listen("bench", (e) => {
+  const v = e.payload || {};
+  if (!S.models || !v.data || v.data.running) return;
+  const m = (S.models.models || []).find((x) => x.id === v.id);
+  if (m && v.data.rtf) m.bench = { rtf: v.data.rtf, device: v.data.device };
+  if (v.data.error) toast(`${t("mname_" + v.id) || v.id}: ${errText(v.data.error)}`, true);
+  const old = document.getElementById("mc-" + v.id);
+  if (old && m) old.replaceWith(modelCard(m));
 });
 
 T.event.listen("progress", (e) => {
@@ -681,8 +808,10 @@ document.addEventListener("contextmenu", (e) => { if (!["INPUT", "TEXTAREA"].inc
   if (running) S.live[running] = { status: "running" };
   root.replaceChildren(h("div", { style: "height:100%;display:grid;place-items:center" }, h("div", { class: "spin" })));
   try { S.auth = await invoke("auth_status"); } catch { S.auth = { logged_in: false }; }
-  if (S.auth.logged_in) await refreshKeys();
   render();
+  if (S.auth.logged_in) { loadModels().catch(() => {}); loadNews().then(() => { if (unreadNews() && S.route !== "news") render(); }); }
+  // yangiliklarni vaqti-vaqti bilan tekshirish
+  setInterval(async () => { if (S.auth && S.auth.logged_in) { const before = unreadNews(); await loadNews(); if (unreadNews() !== before && S.route !== "new") render(); } }, 15 * 60 * 1000);
   // obuna holatini vaqti-vaqti bilan yangilash
   setInterval(async () => { if (S.auth && S.auth.logged_in) { try { const a = await invoke("auth_status"); const changed = JSON.stringify(a) !== JSON.stringify(S.auth); S.auth = a; if (changed && S.route !== "new") render(); } catch {} } }, 5 * 60 * 1000);
 })();
