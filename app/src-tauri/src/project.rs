@@ -16,7 +16,7 @@ pub enum Status {
     Waiting,
 }
 
-/// Nima kutilyapti: "voices" (Pro: speakerlarga ovoz), "translation" yoki "audio" (Qo'lda rejim).
+/// Nima kutilyapti: "voices" (gapiruvchilarga ovoz), "translation" (tarjima) yoki "audio" (foydalanuvchi ovoz yuklaydi).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Waiting {
     pub kind: String,
@@ -28,6 +28,9 @@ pub struct Speaker {
     pub id: String,
     /// Asl videodan bitta gapi (tinglash uchun)
     pub sample: Option<String>,
+    /// Klon/STS uchun toza ovoz namunasi (fon ajratilgan, ~12 s)
+    #[serde(default)]
+    pub reference: Option<String>,
     pub lines: usize,
     pub seconds: f32,
 }
@@ -54,10 +57,10 @@ pub struct Project {
     /// Fon ovozi (musiqa, effektlar) saqlansinmi. Yo'q bo'lsa — faqat dublyaj ovozi, vokal ajratish o'tkazib yuboriladi.
     #[serde(default = "yes")]
     pub keep_background: bool,
-    /// "auto" | "manual" | "pro"
+    /// "simple" (Oddiy dublyaj). Eski versiyalar: "auto" | "manual" | "pro"
     #[serde(default = "auto_mode")]
     pub mode: String,
-    /// Pro: speaker -> ovoz
+    /// speaker -> ovoz (Edge: ovoz nomi; Chatterbox: "clone" yoki "default")
     #[serde(default)]
     pub voices: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -72,15 +75,39 @@ pub struct Project {
     pub error: Option<String>,
     pub parts: Vec<Part>,
     pub output: Option<String>,
-    /// SRT: "local" (Whisper, kompyuterda) | "elevenlabs" | "fal" | "replicate"
+    /// SRT: "local" (Whisper). Eski versiyalarda bulut xizmatlari ham bo'lgan.
     #[serde(default = "old_stt")]
     pub stt: String,
-    /// Tarjima: "<xizmat>:<model oilasi>" (masalan "google:gemini-pro") yoki "manual" (foydalanuvchi o'zi)
+    /// Tarjima: "manual" (foydalanuvchi prompt bilan ChatGPT/Gemini/DeepSeek/Claude'da qiladi)
     #[serde(default = "old_translator")]
     pub translator: String,
-    /// TTS: "google:gemini" | "elevenlabs:v4" | "fal:eleven" | "replicate:eleven" | "replicate:gemini"
+    /// TTS: "edge" | "chatterbox" | "upload" (eski: bulut xizmatlari)
     #[serde(default = "old_tts")]
     pub tts: String,
+    /// Gapiruvchilarni ajratish (har biriga alohida ovoz)
+    #[serde(default)]
+    pub diarize: bool,
+    /// Gapiruvchilar soni: 0 = avtomatik
+    #[serde(default)]
+    pub speakers_n: u32,
+    /// STS (ovozni asl gapiruvchiga o'tkazish): "none" | "chatterbox-vc"
+    #[serde(default = "no_vc")]
+    pub vc: String,
+}
+
+fn no_vc() -> String {
+    "none".into()
+}
+
+impl Project {
+    /// Eski (bulut) versiyada yaratilgan va endi davom ettirib bo'lmaydigan loyiha
+    pub fn is_legacy(&self) -> bool {
+        self.stt != "local" || !["edge", "chatterbox", "upload"].contains(&self.tts.as_str())
+    }
+    /// Klon yoki STS uchun gapiruvchilarning toza ovozi kerakmi
+    pub fn needs_reference(&self) -> bool {
+        self.vc != "none" || (self.tts == "chatterbox" && self.voices.values().any(|v| v == "clone"))
+    }
 }
 
 // eski versiyadagi loyihalar (hammasi Replicate orqali edi)

@@ -32,7 +32,7 @@ def env():
     db.init()
     with db.conn() as c:
         for t in ("users", "sessions", "payments", "tg_state", "login_attempts", "bot_users", "admins",
-                  "broadcasts", "devices", "settings"):
+                  "broadcasts", "devices", "settings", "news", "support_msgs"):
             c.execute(f"DELETE FROM {t}")
     tg = FakeTG()
     appmod.bot = Bot(tg)
@@ -380,3 +380,81 @@ def test_relay_ip_only_with_key(env, monkeypatch):
         assert app_module._client_key() == "r:1.2.3.4"
     with app_module.app.test_request_context(headers={"X-Relay-Key": "bad", "X-Client-IP": "1.2.3.4", "X-Real-IP": "9.9.9.9"}):
         assert app_module._client_key() == "9.9.9.9"
+
+
+def _login(client, uid, name):
+    register(client, uid, name, "secret12")
+    r = client.post("/api/login", json={"username": name, "password": "secret12", "device_id": f"pc-{uid}-aaaaaaaaaaaaaaaa"})
+    tok = r.get_json()["token"]
+    return {"Authorization": f"Bearer {tok}", "X-Device-Id": f"pc-{uid}-aaaaaaaaaaaaaaaa"}
+
+
+def test_plans_follow_admin_prices(env):
+    client, tg = env
+    db.set_lang(999, "uz")
+    j = client.get("/api/plans").get_json()
+    by = {p["id"]: p for p in j["plans"]}
+    assert by["day"]["price"] == config.PLANS["day"]["price"] and j["bot_url"].startswith("https://t.me/")
+    # admin botda narxni o'zgartiradi -> ilova API'si darhol yangi narxni beradi
+    send(client, {"callback_query": {"id": "c", "from": {"id": 999}, "message": {"chat": {"id": 999}, "message_id": 5}, "data": "adm:price_day"}})
+    send(client, msg(999, "12 500"))
+    by = {p["id"]: p for p in client.get("/api/plans").get_json()["plans"]}
+    assert by["day"]["price"] == 12500
+
+
+def test_news_from_admin_panel(env):
+    client, tg = env
+    db.set_lang(999, "uz")
+    assert client.get("/api/news").get_json()["news"] == []
+    send(client, {"callback_query": {"id": "c", "from": {"id": 999}, "message": {"chat": {"id": 999}, "message_id": 5}, "data": "adm_news"}})
+    send(client, msg(999, "Yangi versiya 0.3.0 chiqdi!"))
+    n = client.get("/api/news").get_json()["news"]
+    assert len(n) == 1 and n[0]["text"] == "Yangi versiya 0.3.0 chiqdi!"
+    # oddiy foydalanuvchi yangilik qo'sha olmaydi
+    db.set_lang(5, "uz")
+    send(client, {"callback_query": {"id": "c", "from": {"id": 5}, "message": {"chat": {"id": 5}, "message_id": 5}, "data": "adm_news"}})
+    send(client, msg(5, "spam"))
+    assert len(client.get("/api/news").get_json()["news"]) == 1
+    # o'chirish
+    send(client, {"callback_query": {"id": "c", "from": {"id": 999}, "message": {"chat": {"id": 999}, "message_id": 5}, "data": f"news_del:{n[0]['id']}"}})
+    assert client.get("/api/news").get_json()["news"] == []
+
+
+def test_support_round_trip(env):
+    client, tg = env
+    db.set_lang(999, "uz")
+    h = _login(client, 7, "vali_07")
+    assert client.get("/api/support").status_code == 401                       # tokensiz
+    assert client.post("/api/support", json={"text": "  "}, headers=h).status_code == 400
+    r = client.post("/api/support", json={"text": "Dublyaj <to'xtab> qoldi"}, headers=h)
+    assert r.get_json()["ok"]
+    # adminga «Javob berish» tugmasi bilan keldi (HTML xavfsiz)
+    sent = [p for m, p in tg.calls if p.get("chat_id") == 999 and "Yordam so'rovi" in (p.get("text") or "")]
+    assert sent and "&lt;to'xtab&gt;" in sent[0]["text"]
+    cb = sent[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    send(client, {"callback_query": {"id": "c", "from": {"id": 999}, "message": {"chat": {"id": 999}, "message_id": 5}, "data": cb}})
+    send(client, msg(999, "Ilovani qayta ishga tushiring"))
+    th = client.get("/api/support", headers=h).get_json()["messages"]
+    assert [m["sender"] for m in th] == ["user", "admin"] and th[1]["text"] == "Ilovani qayta ishga tushiring"
+    assert any("Ilovani qayta ishga tushiring" in (x or "") for x in tg.texts(7))   # botda ham xabar
+    # boshqa foydalanuvchi bu suhbatni ko'rmaydi
+    h2 = _login(client, 8, "gani_08")
+    assert client.get("/api/support", headers=h2).get_json()["messages"] == []
+
+
+def test_support_rate_limit(env):
+    client, tg = env
+    h = _login(client, 9, "spam_09")
+    for _ in range(20):
+        assert client.post("/api/support", json={"text": "x"}, headers=h).status_code == 200
+    assert client.post("/api/support", json={"text": "x"}, headers=h).status_code == 429
+
+
+def test_daily_cleanup(env):
+    client, tg = env
+    h = _login(client, 11, "old_11")
+    with db.conn() as c:
+        c.execute("UPDATE sessions SET last_seen=?", (db.now() - 100 * 86400,))
+    assert db.daily_cleanup(force=True)
+    assert client.post("/api/check", headers=h).status_code == 401              # eski sessiya o'chdi
+    assert db.daily_cleanup() is False                                         # kuniga faqat bir marta

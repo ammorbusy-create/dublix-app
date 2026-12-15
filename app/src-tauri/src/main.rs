@@ -31,8 +31,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app::auth_status, app::login, app::logout, app::app_info,
-            app::provider_keys, app::set_provider_key, app::remove_provider_key, app::catalog,
-            app::whisper_status, app::download_whisper, app::cancel_whisper,
+            app::models_status, app::install_model, app::cancel_install, app::remove_model, app::bench_models,
+            app::list_news, app::list_plans, app::support_thread, app::support_send,
             app::list_langs, app::list_voices, app::preview_voice, app::save_srt,
             app::list_projects, app::get_project, app::create_project, app::start_project,
             app::cancel_project, app::running_project, app::delete_project, app::export_file,

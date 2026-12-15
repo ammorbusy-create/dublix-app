@@ -1,6 +1,6 @@
 {
   "name": "dublix",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "prepare-assets": "node scripts/prepare-assets.mjs",

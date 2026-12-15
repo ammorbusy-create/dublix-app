@@ -40,7 +40,7 @@ T = {
         "me": "👤 Username: <b>{u}</b>\nObuna: {sub}\n💻 Kompyuter: {pc}\n\nKompyuterni almashtirsangiz, {support} ga yozing.",
         "sub_pro": "✅ Faol, <b>{until}</b> gacha", "sub_basic": "✅ Faol, <b>{until}</b> gacha", "sub_none": "❌ yo'q",
         "pc_bound": "✅ bog'langan", "pc_free": "hali bog'lanmagan (birinchi kirgan kompyuterga bog'lanadi)",
-        "help": "1️⃣ Akkaunt oching\n2️⃣ Obuna sotib oling va chek yuboring\n3️⃣ Ilovaga username va parol bilan kiring\n4️⃣ Ilova sozlamalarida Replicate kalitini ulang\n\nSavol bo'lsa: {support}",
+        "help": "1️⃣ Akkaunt oching\n2️⃣ Obuna sotib oling va chek yuboring\n3️⃣ Ilovaga username va parol bilan kiring\n4️⃣ Ilova sozlamalaridagi «Modellar» bo'limidan kerakli modellarni yuklab oling\n\nSavol bo'lsa: {support} yoki ilovadagi «Yordam» bo'limi",
         "cancelled": "Bekor qilindi.",
         "lang_set": "✅ Til: O'zbekcha",
         "gift": "🎁 Hisobingizga {days} kun obuna qo'shildi.\nAmal qilish: <b>{until}</b>",
@@ -74,7 +74,7 @@ T = {
         "me": "👤 Логин: <b>{u}</b>\nПодписка: {sub}\n💻 Компьютер: {pc}\n\nЕсли смените компьютер, напишите {support}.",
         "sub_pro": "✅ Активна до <b>{until}</b>", "sub_basic": "✅ Активна до <b>{until}</b>", "sub_none": "❌ нет",
         "pc_bound": "✅ привязан", "pc_free": "ещё не привязан (привяжется к первому компьютеру, с которого войдёте)",
-        "help": "1️⃣ Создайте аккаунт\n2️⃣ Купите подписку и отправьте чек\n3️⃣ Войдите в приложение с логином и паролем\n4️⃣ В настройках приложения подключите ключ Replicate\n\nВопросы: {support}",
+        "help": "1️⃣ Создайте аккаунт\n2️⃣ Купите подписку и отправьте чек\n3️⃣ Войдите в приложение с логином и паролем\n4️⃣ В настройках приложения, в разделе «Модели», скачайте нужные модели\n\nВопросы: {support} или раздел «Поддержка» в приложении",
         "cancelled": "Отменено.",
         "lang_set": "✅ Язык: Русский",
         "gift": "🎁 Вам добавлено {days} дн. подписки.\nДействует до: <b>{until}</b>",
@@ -112,6 +112,11 @@ TRIAL_TXT = {
     "ru": {"sent": "🎁 Запрос отправлен администратору. После подтверждения откроется бесплатный тест на 1 день.",
            "used": "Бесплатный тест даётся только один раз на аккаунт."},
 }
+
+
+def _esc(s):
+    """HTML parse_mode uchun foydalanuvchi matnini xavfsiz qilish."""
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def redact(text):
@@ -201,6 +206,7 @@ def admin_text():
 def admin_kb():
     rows = [[{"text": name, "callback_data": f"adm:{k}"}] for k, (name, _) in ADMIN_FIELDS.items()]
     rows.append([{"text": "📣 Xabar yuborish (hammaga)", "callback_data": "adm_bc"}])
+    rows.append([{"text": "📰 Ilovaga yangilik qo'shish", "callback_data": "adm_news"}, {"text": "📋 Yangiliklar", "callback_data": "adm_news_list"}])
     rows.append([{"text": "👮 Adminlar", "callback_data": "adm_admins"}, {"text": "🧾 Kutilayotgan cheklar", "callback_data": "adm_pending"}])
     return {"inline_keyboard": rows}
 
@@ -294,6 +300,10 @@ class Bot:
             return self.admin_set(uid, chat, data, text)
         if state == "admin_add" and self.is_owner(uid):
             return self.admin_add(uid, chat, text)
+        if state == "news_wait" and self.is_admin(uid):
+            return self.news_save(uid, chat, text)
+        if state == "sup_reply" and self.is_admin(uid):
+            return self.support_reply(uid, chat, data, text)
         self.say(chat, self.t(uid, "menu_hint"), "menu")
 
     # ---------- buyruqlar ----------
@@ -449,6 +459,21 @@ class Bot:
             return
         if data == "adm_pending":
             return self.admin_pending(chat)
+        if data == "adm_news":
+            db.set_state(uid, "news_wait")
+            return self.say(chat, "📰 Ilovadagi «Yangiliklar» bo'limida chiqadigan matnni yozing (2000 belgigacha).\n\nBekor qilish: /cancel")
+        if data == "adm_news_list":
+            return self.news_list(chat)
+        if data.startswith("news_del:") and data[9:].isdigit():
+            n = db.delete_news(int(data[9:]))
+            self.say(chat, "🗑 Yangilik o'chirildi." if n else "Topilmadi.")
+            return self.news_list(chat)
+        if data.startswith("sup:") and data[4:].isdigit():
+            u = db.get_user(int(data[4:]))
+            if not u:
+                return self.say(chat, "Foydalanuvchi topilmadi.")
+            db.set_state(uid, "sup_reply", str(u["id"]))
+            return self.say(chat, f"✍️ <b>{u['username']}</b> ga javobingizni yozing. U ilovadagi «Yordam» bo'limida ko'rinadi.\n\nBekor qilish: /cancel")
         if data == "adm_admins":
             return self.admins_view(uid, chat)
         if data == "adm_add" and self.is_owner(uid):
@@ -615,6 +640,47 @@ class Bot:
                     {"text": "✅ Tasdiqlash", "callback_data": f"ok:{p['id']}"},
                     {"text": "❌ Rad etish", "callback_data": f"no:{p['id']}"}]]},
             )
+
+    # ---------- ilova yangiliklari ----------
+    def news_save(self, uid, chat, text):
+        if not text or len(text) > db.NEWS_MAX:
+            return self.say(chat, f"❌ Matn 1–{db.NEWS_MAX} belgi bo'lishi kerak. Qayta yozing yoki /cancel:")
+        nid = db.add_news(text, uid)
+        db.set_state(uid, None)
+        self.say(chat, f"✅ Yangilik #{nid} qo'shildi. Ilovada bir necha daqiqada ko'rinadi.", "menu")
+
+    def news_list(self, chat):
+        rows = db.list_news(10)
+        if not rows:
+            return self.say(chat, "Ilovada hali yangilik yo'q. «📰 Ilovaga yangilik qo'shish» tugmasini bosing.")
+        for r in rows:
+            short = r["text"] if len(r["text"]) <= 300 else r["text"][:300] + "…"
+            self.say(chat, f"📰 #{r['id']} · {fmt_dt(r['created_at'])}\n\n{_esc(short)}",
+                     {"inline_keyboard": [[{"text": "🗑 O'chirish", "callback_data": f"news_del:{r['id']}"}]]})
+
+    # ---------- support ----------
+    def support_to_admins(self, user, mid, text):
+        """Ilovadan kelgan xabar: hamma adminlarga, «Javob berish» tugmasi bilan."""
+        body = (f"🆘 <b>Yordam so'rovi</b> #{mid}\nUser: <b>{_esc(user['username'])}</b> (@{_esc(user['tg_username'] or '-')})\n\n"
+                f"{_esc(text)}")
+        kb = {"inline_keyboard": [[{"text": "✍️ Javob berish", "callback_data": f"sup:{user['id']}"}]]}
+        for admin in self.all_admins():
+            self.tg.call("sendMessage", chat_id=admin, text=body, parse_mode="HTML", reply_markup=kb)
+
+    def support_reply(self, uid, chat, user_id, text):
+        u = db.get_user(int(user_id)) if str(user_id).isdigit() else None
+        if not u:
+            db.set_state(uid, None)
+            return self.say(chat, "Foydalanuvchi topilmadi.", "menu")
+        if not text or len(text) > db.SUPPORT_MAX:
+            return self.say(chat, f"❌ Javob 1–{db.SUPPORT_MAX} belgi bo'lishi kerak. Qayta yozing yoki /cancel:")
+        db.add_support(u["id"], "admin", text, uid)
+        db.set_state(uid, None)
+        # foydalanuvchiga botda ham xabar (ilovani ochmagan bo'lsa ham bilsin)
+        lang = self.lang(u["tg_id"])
+        head = "💬 Поддержка Dublix ответила:" if lang == "ru" else "💬 Dublix yordam xizmati javob berdi:"
+        self.say(u["tg_id"], f"{head}\n\n{_esc(text)}")
+        self.say(chat, f"✅ Javob <b>{_esc(u['username'])}</b> ga yuborildi.", "menu")
 
     # ---------- xabar tarqatish ----------
     def broadcast_preview(self, uid, chat, msg):

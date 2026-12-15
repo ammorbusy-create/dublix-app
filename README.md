@@ -1,6 +1,6 @@
 # Dublix
 
-Windows va macOS uchun video dublyaj ilovasi. Foydalanuvchi o'z Replicate kalitini ulaydi. Og'ir ishlar (vokal ajratish, kesish, yig'ish) foydalanuvchi kompyuterida bajariladi.
+Windows va macOS uchun video dublyaj ilovasi. v0.3.0 dan boshlab hamma ish (SRT, gapiruvchilarni ajratish, ovoz, klonlash, vokal ajratish, kesish, yig'ish) foydalanuvchi kompyuterida bajariladi — API kalitlari kerak emas. Tarjimani foydalanuvchi o'zi ChatGPT/Gemini/DeepSeek/Claude'da qiladi.
 
 ## Tuzilishi
 ```
@@ -12,13 +12,13 @@ assets/   Ikonka (SVG)
 
 ## Dublyaj jarayoni
 1. Video fayl yoki link orqali olinadi (link bo'lsa yt-dlp yuklaydi).
-2. Butun video **scribe-v2** bilan SRT qilinadi (so'z vaqtlari bilan).
+2. Butun video **Whisper large-v3** (whisper.cpp) bilan SRT qilinadi (so'z vaqtlari bilan); kerak bo'lsa **sherpa-onnx** gapiruvchilarni ajratadi.
 3. Video 6 daqiqadan uzun bo'lsa, taxminan 5 daqiqalik partlarga bo'linadi. Kesish joyi doim SRT segmenti tugagan joy bo'ladi.
 4. Partlar navbat bilan ishlanadi:
    1. **MDX-Net (Kim_Vocal_2, ONNX, CPU)** vokal va fonni ajratadi.
-   2. **Gemini 3.1 Pro** har bir segmentni uning vaqtiga sig'adigan qilib tarjima qiladi.
-   3. **Gemini 3.8 Flash TTS** tanlangan ovozda to'liq matnni o'qiydi.
-   4. TTS audiosi yana **scribe-v2** bilan SRT qilinadi. So'z vaqtlari bo'yicha audio tarjima segmentlariga kesiladi.
+   2. Foydalanuvchi promptni AI'ga beradi — har bir segment vaqtiga sig'adigan tarjima qaytadi.
+   3. **Edge TTS** yoki **Chatterbox** (klon) to'liq matnni o'qiydi; kerak bo'lsa **Chatterbox VC** ovozni gapiruvchining asl ovoziga o'tkazadi.
+   4. TTS audiosi yana **Whisper** bilan SRT qilinadi. So'z vaqtlari bo'yicha audio tarjima segmentlariga kesiladi.
    5. Har bir segment uchun `f = TTS / slot` hisoblanadi:
       - `0.5 < f ≤ 1.5` bo'lsa, faqat audio tezlashadi yoki sekinlashadi;
       - aks holda maqsad uzunlik `(slot + TTS) / 2` olinadi va audio ham, video ham shu uzunlikka keltiriladi (50/50).
@@ -53,5 +53,9 @@ cd app && npm install && npm run dev
 - **yt-dlp** (Unlicense)
 - **ONNX Runtime** (MIT)
 - **Kim_Vocal_2** MDX-Net modeli (Ultimate Vocal Remover jamoasi modellari)
+- **whisper.cpp** (MIT), Whisper large-v3 vaznlari (MIT)
+- **sherpa-onnx** (Apache-2.0), pyannote segmentation 3.0 (MIT), 3D-Speaker ERes2Net (Apache-2.0) — foydalanuvchi yuklab oladi
+- **Chatterbox** TTS / VC (Resemble AI, MIT), PyTorch (BSD), uv (MIT/Apache-2.0) — "Dvigatel", foydalanuvchi yuklab oladi
+- **Edge TTS** — Microsoft'ning onlayn "o'qib berish" xizmati (internet orqali)
 
 Bu ro'yxat "About" yoki README orqali foydalanuvchiga ko'rsatilishi kerak.

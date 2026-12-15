@@ -4,16 +4,8 @@ Bu faylni yangi chatdagi Claude birinchi bo'lib o'qisin. Foydalanuvchi bilan **o
 
 ## Nima bu
 **Dublix** — Windows va macOS uchun video dublyaj desktop ilovasi (Tauri 2: Rust yadro + vanilla JS interfeys).
-Foydalanuvchi o'z **Replicate API kaliti** bilan ishlaydi; obuna Telegram bot orqali sotiladi.
-Dizayn: oq-qora, minimal (ElevenLabs uslubida, lekin nusxa emas), interfeys tillari: o'zbek / rus / ingliz.
-
-## Repolar va havolalar
-- Kod (private): `ammorbusy-create/dublix`
-- Yuklab olish (public): `ammorbusy-create/dublix-releases` → **https://github.com/ammorbusy-create/dublix-releases/releases/latest**
-- Server (bot + API + baza): **https://ammorby.pythonanywhere.com** (`server/`, PythonAnywhere) — asosiy.
-  Cloudflare ishlatilmaydi; `cloud/src/index.js` (D1 versiyasi) — arxiv.
-- Telegram bot: **@dublix_uz_bot** · Yangiliklar kanali: https://t.me/+ZQJXvVtell8xNTQ6
-- Joriy versiya: **v0.2.3** (Cloudflare server)
+**v0.3.0 dan boshlab hammasi foydalanuvchi kompyuterida** — API kalitlari yo'q (Replicate/ElevenLabs/fal/Google kodi olib tashlangan).
+Obuna Telegram bot orqali sotiladi. Dizayn: oq-qora, minimal, interfeys tillari: o'zbek / rus / ingliz.
 
 ## Tuzilma
 ```
@@ -29,20 +21,32 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
 
-## v0.2.3: ko'p provayder (eng so'nggi)
-- `engines.rs`: bosqich bo'yicha xizmat. Loyiha maydonlari `stt` (local|elevenlabs|fal|replicate), `translator`
-  ("<xizmat>:<oila>" yoki "manual"), `tts` (google:gemini|elevenlabs:v4|fal:eleven|replicate:eleven|replicate:gemini).
-  Model nomlari ish vaqtida ro'yxatdan topiladi (eng yangi versiya). Fikrlash darajasi hamma joyda "medium".
-  Narx: 36k kirish + 45k/120k chiqish token/soat (fal narxlari OpenRouter ro'yxatidan).
-- `net.rs`: umumiy HTTP, xato kodlari KEY_INVALID:/NO_CREDIT:/NO_KEY:/RATE_LIMIT. Kalitlar: `replicate:<akk>`, `key:<xizmat>:<akk>`.
-- `whisper.rs`: whisper.cpp v1.9.6 `whisper-cli` sidecar (CI'da manbadan yig'iladi, `.cache/whisper-bin` keshlanadi),
-  model ggml-large-v3-q5_0 (~1.08 GB, HF'dan birinchi ishlatilganda), asl videoda Silero VAD. Re-SRT ham shu tanlangan STT.
-- `align.rs`: `phonetic()` (kirill/turk/lotin -> bitta ko'rinish) + `snap_to_silence()` (kesish chetini ±200 ms sukutga).
-- Ovoz tanlash: auto va pro rejimda SRT'dan keyin kutadi ("voices"), asl ovoz namunasi barcha rejimlarda. PRO uchun STT bulutda
-  bo'lishi shart (diarizatsiya). Qo'lda tarjima varianti auto/pro'da: tarjima kutiladi, keyin avtomatik davom.
-- Subtitr: har part `subs.json` -> yakuniy `<nom>_dublix.srt`, foydalanuvchiga alohida fayl (`save_srt`). Videoga yozilmaydi
-  (foydalanuvchi shunday so'ragan).
-- Sinov: `examples/e2e.rs` (MODE/STT/TRANSLATOR/TTS env), soxta serverlar DUBLIX_<XIZMAT>_BASE orqali (faqat debug/e2e profil).
+## v0.3.0: to'liq lokal (eng so'nggi)
+- **Bitta rejim — "Oddiy dublyaj"** (`mode: "simple"`). Tarjima doim qo'lda: prompt + ChatGPT/Gemini/DeepSeek/Claude havolalari.
+  Loyiha maydonlari: `tts` = `edge` | `chatterbox` | `upload` (foydalanuvchi audio yuklaydi), `vc` = `none` | `chatterbox-vc`,
+  `diarize` (bool), `speakers_n` (0 = avto), `voices` (speaker -> Edge ovoz nomi yoki Chatterbox `clone`/`default`).
+  Eski (bulut) loyihalar `is_legacy()` -> `LEGACY_PROJECT` xatosi.
+- **localmodels.rs** — "Sozlamalar -> Modellar": `whisper` (1.08 GB), `diarization` (sherpa-onnx v1.13.6 dasturi + pyannote seg 3.0 +
+  3D-Speaker ERes2Net, GitHub relizlaridan, ~90 MB), `edge` (yuklash yo'q), `engine` (uv 0.11.32 -> Python 3.11 + torch 2.6.0 +
+  chatterbox-tts 0.1.7, NVIDIA bo'lsa cu124, Mac'da MPS, qolganida CPU), `chatterbox-multi` (~3.2 GB), `chatterbox-vc` (~1.1 GB).
+  O'rnatilgani: `models_dir/engine/ok/<id>` belgilari. Yuklanmagan model -> `MODEL_MISSING:<id>` (UI modal: "Modellarga o'tish").
+  "Tezlikni o'lchash": `worker/bench.wav` (6.5 s) ustida har bir model RTF -> `models_dir/benchmark.json`; UI 1 soatlik video vaqtini hisoblaydi.
+- **diarize.rs** — sherpa-onnx `offline-speaker-diarization` (threshold 0.9 yoki `--clustering.num-clusters`), so'zlarga speaker qo'yiladi.
+- **edge.rs** — Edge TTS Rust'da (WebSocket, Sec-MS-GEC **v2** tokeni `edge-tts` 7.4.2 dan aynan ko'chirilgan, test Python natijalari bilan solishtiradi).
+  Microsoft o'zgartirsa: Dvigatel o'rnatilgan bo'lsa Python `edge-tts` ga avtomatik o'tadi. Ovozlar ro'yxati `models_dir/edge_voices.json` da keshlanadi.
+- **worker.rs + worker/dublix_worker.py** — Dvigatel: bitta Python jarayon, stdin/stdout JSON qatorlar (`tts`, `vc`, `edge`, `fetch`, `bench`).
+  Paketda `resources/worker/` ga tushadi. Chatterbox Multilingual 23 til (o'zbekcha YO'Q). Seed-VC qo'shilmadi: transformers versiyasi
+  Chatterbox bilan to'qnashadi (4.46 vs 5.2), Chatterbox VC esa uzunlikni aniq saqlaydi.
+- **Klon / STS sxemasi (foydalanuvchi aytgan, B varianti):** har bir gapiruvchi uchun toza namuna (`build_references`: eng uzun 1.5–12 s
+  gaplaridan ~12 s, MDX bilan vokal ajratilgan) -> o'sha speakerning gaplari bitta trek -> Chatterbox klon TTS **yoki** TTS + Chatterbox VC
+  -> **natijaviy trek qayta SRT** -> `align.rs` bilan kesish -> o'sha 50/50 va joyiga qo'yish. `upload` + VC: avval kesiladi, keyin speaker
+  bo'yicha yig'ilib VC, qayta SRT va kesish.
+- **"SRT olish"** (`pipeline::final_srt`): tayyor video qayta Whisper, matn — tarjimadan, `align::cut_points` + `place_subtitles`.
+- **Server:** `/api/plans` (narxlar botdagi admin paneldan), `/api/news` (botda "📰 Ilovaga yangilik qo'shish"), `/api/support`
+  (ilova xabari -> adminlarga "✍️ Javob berish" tugmasi -> javob ilovada va botda). `db.daily_cleanup()` kuniga 1 marta (eski sessiyalar,
+  1 yildan eski support xabarlari, oyiga VACUUM). Chek rasmlari serverda saqlanmaydi — faqat Telegram `file_id`.
+- **Sinov:** `cargo test --lib` (60+ test). Haqiqiy modellar bilan: `examples/models.rs` (ilovaning o'z o'rnatuvchisi),
+  `examples/e2e.rs` (TTS/VC/DIARIZE/VOICE/LANG env). Server: `python -m pytest -q tests` (20 test).
 
 ## So'nggi o'zgarishlar (v0.2.2 va server)
 - **TTS kesish (align.rs):** so'zlar TARTIB bo'yicha moslanadi (Levenshtein o'xshashlik >= 0.6); kesish chegarasi ikki gap
@@ -80,16 +84,15 @@ Taklif qilingan (foydalanuvchi hali "qil" demagan — avval tasdiqlatish):
 3. Har loyihada haqiqiy xarajat: Replicate prediction `metrics` (input/output token) -> loyiha sahifasida $ ko'rinsin.
 Eslatma: bu sessiyadagi Replicate ulanish tokeni ishlamaydi (401) — narxlarni foydalanuvchi replicate.com'dan beradi.
 
-## Dublyaj usuli (foydalanuvchiniki — o'zgartirilmaydi)
-1. To'liq SRT: `elevenlabs/scribe-v2` (so'z vaqtlari). 2. Video >6 daq bo'lsa ~5 daqiqalik partlar, kesish SRT segmenti oxirida.
-3. Har part navbat bilan: tarjima (`google/gemini-3.1-pro`, vaqtga mos) → TTS (`google/gemini-3.8-flash-tts`, to'liq matn) →
-   TTS'ni qayta scribe-v2 (so'z vaqtlari) → segmentlarga kesish → `f = TTS/slot`: 0.5<f≤1.5 faqat audio; aks holda
-   maqsad=(slot+TTS)/2, audio ham video ham shunga (50/50) → fon (MDX-Net) + ovoz + video yig'ish (FFmpeg). 4. Partlar ulanadi.
+## Dublyaj usuli (foydalanuvchiniki — o'zgartirilmaydi, "sintaksis" juda nozik!)
+1. To'liq SRT: Whisper large-v3 (+ diarizatsiya). 2. Video >6 daq bo'lsa ~5 daqiqalik partlar, kesish SRT segmenti oxirida.
+3. Har part navbat bilan: tarjima (foydalanuvchi, vaqtga mos) → TTS (to'liq matn) → [klon/VC] → TTS'ni qayta SRT (so'z vaqtlari) →
+   segmentlarga kesish → `f = TTS/slot`: 0.5<f≤1.5 faqat audio; aks holda maqsad=(slot+TTS)/2, audio ham video ham shunga (50/50) →
+   fon (MDX-Net) + ovoz + video yig'ish (FFmpeg). 4. Partlar ulanadi. `align.rs`, `timing.rs`, `timeline.rs`, `split.rs` ga tegmang.
 
 ## Rejimlar
-- **Avtomatik** — bitta ovoz. **Qo'lda** — tarjima prompti (ChatGPT/Gemini/Claude) va TTS (AI Studio/ElevenLabs) foydalanuvchi qiladi.
-- **PRO: har bir gapiruvchi o'z ovozida** (scribe diarize, har speakerga ovoz, navbat bilan TTS). Har rejimda "Fon ovozi saqlansinmi?".
-- Tariflar (botda o'zgartiriladi): Oddiy 20k/hafta, 50k/oy, 100k/3oy; PRO 50k/hafta, 200k/oy. Oddiy = 1–2 rejim, PRO = hammasi.
+- Faqat **Oddiy dublyaj** (v0.3.0). Tariflar botda o'zgartiriladi va ilovada `/api/plans` orqali ko'rinadi. Hamkorlik (reklama) dasturi — kerak emas (foydalanuvchi qarori).
+- Silero'ning notijorat (CC-NC) ovozlari (v4_uz dilnavoz, v5_cis_ext, v5_turkic) pullik ilovaga QO'YILMAYDI (Claude rad etgan). Faqat MIT/Apache modellar.
 
 ## Muhim qarorlar
 - Akkaunt birinchi kirgan kompyuterga bog'lanadi (apparat ID); admin botda `/reset_device username`.

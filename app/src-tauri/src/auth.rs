@@ -202,6 +202,40 @@ pub async fn check(token: &str, device: &str) -> Result<SubStatus> {
     })
 }
 
+/// Ochiq ma'lumot (token kerak emas): /api/plans, /api/news.
+pub async fn public_get(path: &str) -> Result<Value> {
+    let c = http();
+    let r = send_retry(path, |u| c.get(u)).await?;
+    if !r.status().is_success() {
+        bail!("SERVER_ERROR");
+    }
+    Ok(r.json().await?)
+}
+
+/// Yordam (support) suhbati.
+pub async fn support_get(token: &str, device: &str) -> Result<Value> {
+    let c = http();
+    let r = send_retry("/api/support", |u| c.get(u).bearer_auth(token).header("X-Device-Id", device)).await?;
+    match r.status().as_u16() {
+        200 => Ok(r.json().await?),
+        401 => bail!("SESSION_EXPIRED"),
+        _ => bail!("SERVER_ERROR"),
+    }
+}
+
+pub async fn support_send(token: &str, device: &str, text: &str) -> Result<()> {
+    let c = http();
+    let body = json!({"text": text});
+    let r = send_retry("/api/support", |u| c.post(u).bearer_auth(token).header("X-Device-Id", device).json(&body)).await?;
+    match r.status().as_u16() {
+        200 => Ok(()),
+        401 => bail!("SESSION_EXPIRED"),
+        429 => bail!("TOO_MANY_MESSAGES"),
+        400 => bail!("BAD_TEXT"),
+        _ => bail!("SERVER_ERROR"),
+    }
+}
+
 pub async fn logout(token: &str) {
     let _ = http().post(api("/api/logout")).bearer_auth(token).send().await;
 }

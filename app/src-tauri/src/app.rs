@@ -1,15 +1,13 @@
 //! Tauri buyruqlari (interfeys shu yerga murojaat qiladi).
 use crate::{
     auth::{self, Secrets},
-    config,
+    config, diarize, edge,
     engines::{self, Engines},
-    langs, manual, media,
+    langs, localmodels, manual, media, mixdown,
     pipeline::{self, Ctx},
     project::{self, Project, Status},
-    whisper,
 };
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -49,43 +47,12 @@ fn migrate_legacy(st: &AppState, username: &str) {
     if first && legacy.exists() && !dest.join("projects").exists() {
         let _ = std::fs::rename(&legacy, dest.join("projects"));
     }
-    if let Some(k) = st.secrets.get("replicate") {
-        if st.secrets.get(&format!("replicate:{}", safe_user(username))).is_none() {
-            st.secrets.set(&format!("replicate:{}", safe_user(username)), &k);
-        }
-        st.secrets.delete("replicate");
-    }
+    // eski versiyadagi API kalitlari endi kerak emas
+    st.secrets.delete("replicate");
 }
 
 fn e<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
-}
-
-/// Kalit nomi xavfsiz omborda: Replicate — eski nom ("replicate:<akk>"), boshqalar "key:<xizmat>:<akk>".
-fn key_name_for(st: &AppState, provider: &str) -> R<String> {
-    let u = st.secrets.get("username").filter(|u| !u.is_empty()).ok_or("SESSION_EXPIRED")?;
-    Ok(if provider == "replicate" { format!("replicate:{}", safe_user(&u)) } else { format!("key:{provider}:{}", safe_user(&u)) })
-}
-
-#[cfg(test)]
-fn key_name(st: &AppState) -> R<String> {
-    key_name_for(st, "replicate")
-}
-
-#[cfg(test)]
-fn key(st: &AppState) -> R<String> {
-    st.secrets.get(&key_name(st)?).filter(|k| !k.is_empty()).ok_or_else(|| "NO_REPLICATE_KEY".to_string())
-}
-
-/// Joriy akkauntning barcha xizmat kalitlari.
-fn keys(st: &AppState) -> R<HashMap<String, String>> {
-    let mut m = HashMap::new();
-    for p in engines::PROVIDERS {
-        if let Some(k) = st.secrets.get(&key_name_for(st, p)?).filter(|k| !k.is_empty()) {
-            m.insert(p.to_string(), k);
-        }
-    }
-    Ok(m)
 }
 
 fn models_dir(st: &AppState) -> PathBuf {
@@ -97,7 +64,7 @@ fn res_dir(app: &AppHandle) -> R<PathBuf> {
 }
 
 fn engines_for(app: &AppHandle, st: &AppState) -> R<Engines> {
-    Ok(Engines::new(keys(st)?, models_dir(st), res_dir(app).unwrap_or_default()))
+    Ok(Engines::new(models_dir(st), res_dir(app).unwrap_or_default()))
 }
 
 // ------------------------------------------------------------ akkaunt
@@ -150,105 +117,170 @@ pub fn app_info() -> Value {
     json!({"bot_url": config::BOT_URL, "version": env!("CARGO_PKG_VERSION")})
 }
 
-// ------------------------------------------------------------ xizmat kalitlari
-/// Qaysi xizmatlarga kalit kiritilgan (qiymatlar qaytarilmaydi).
+// ------------------------------------------------------------ modellar (Sozlamalar -> Modellar)
 #[tauri::command]
-pub fn provider_keys(st: State<'_, AppState>) -> R<Value> {
-    let k = keys(&st)?;
-    Ok(json!(engines::PROVIDERS.iter().map(|p| json!({"id": p, "has_key": k.contains_key(*p)})).collect::<Vec<_>>()))
+pub fn models_status(st: State<'_, AppState>) -> Value {
+    let mut v = localmodels::status(&models_dir(&st));
+    v["busy"] = json!(st.running.lock().unwrap().as_ref().map(|r| r.0.clone()));
+    v
 }
 
+/// Modelni yuklab olish/o'rnatish. Jarayon "model" hodisasi bilan ko'rsatiladi: {id, step, done, total}.
 #[tauri::command]
-pub async fn set_provider_key(st: State<'_, AppState>, provider: String, value: String) -> R<()> {
-    if !engines::PROVIDERS.contains(&provider.as_str()) {
-        return Err("BAD_PROVIDER".into());
+pub async fn install_model(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
+    if localmodels::info(&id).is_none() {
+        return Err("BAD_MODEL".into());
     }
-    let v = value.trim().to_string();
-    if v.len() < 10 {
-        return Err(format!("KEY_INVALID:{provider}"));
-    }
-    Engines::verify_key(&provider, &v).await.map_err(|x| {
-        let s = x.to_string();
-        if s.starts_with("KEY_INVALID") || s.starts_with("NO_CREDIT") || s.contains("REPLICATE_KEY_INVALID") {
-            if s.contains("REPLICATE_KEY_INVALID") { format!("KEY_INVALID:{provider}") } else { s.split(':').take(2).collect::<Vec<_>>().join(":") }
-        } else {
-            format!("NETWORK: {s}")
-        }
-    })?;
-    st.secrets.set(&key_name_for(&st, &provider)?, &v);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn remove_provider_key(st: State<'_, AppState>, provider: String) -> R<()> {
-    st.secrets.delete(&key_name_for(&st, &provider)?);
-    Ok(())
-}
-
-/// Har bir bosqich variantlari: SRT, tarjima modellari (≈ narx / 1 soat), TTS.
-#[tauri::command]
-pub async fn catalog(app: AppHandle, st: State<'_, AppState>) -> R<Value> {
-    let eng = engines_for(&app, &st)?;
-    let mut c = eng.catalog().await;
-    c["whisper"] = json!({"ready": whisper::model_ready(&models_dir(&st)), "size_mb": 1080});
-    Ok(c)
-}
-
-// ------------------------------------------------------------ lokal Whisper modeli
-#[tauri::command]
-pub fn whisper_status(st: State<'_, AppState>) -> Value {
-    json!({"ready": whisper::model_ready(&models_dir(&st)), "downloading": st.running.lock().unwrap().as_ref().map(|r| r.0 == "__whisper__").unwrap_or(false)})
-}
-
-/// Modelni yuklab olish (taxminan 1 GB). Jarayon "whisper" hodisasi bilan ko'rsatiladi.
-#[tauri::command]
-pub async fn download_whisper(app: AppHandle, st: State<'_, AppState>) -> R<()> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut r = st.running.lock().unwrap();
         if r.is_some() {
             return Err("BUSY".into());
         }
-        *r = Some(("__whisper__".into(), cancel.clone()));
+        *r = Some((format!("__model__:{id}"), cancel.clone()));
     }
-    let dir = models_dir(&st);
-    let a = app.clone();
-    let res = whisper::download_model(&dir, cancel, move |d, t| {
-        let _ = a.emit("whisper", json!({"done": d, "total": t}));
-    })
-    .await;
+    let (a, mid) = (app.clone(), id.clone());
+    let prog: localmodels::Progress = Arc::new(move |step: &str, done: u64, total: u64| {
+        let _ = a.emit("model", json!({"id": mid, "step": step, "done": done, "total": total}));
+    });
+    let res = localmodels::install(&models_dir(&st), &res_dir(&app)?, &id, cancel, prog).await;
     *st.running.lock().unwrap() = None;
-    res.map_err(|x| pipeline::friendly_error(&x))?;
-    let _ = app.emit("whisper", json!({"ready": true}));
-    Ok(())
+    match res {
+        Ok(()) => {
+            let _ = app.emit("model", json!({"id": id, "ready": true}));
+            Ok(())
+        }
+        Err(x) => {
+            let msg = pipeline::friendly_error(&x);
+            let _ = app.emit("model", json!({"id": id, "error": msg}));
+            Err(msg)
+        }
+    }
 }
 
 #[tauri::command]
-pub fn cancel_whisper(st: State<'_, AppState>) {
+pub fn cancel_install(st: State<'_, AppState>) {
     if let Some((rid, c)) = st.running.lock().unwrap().as_ref() {
-        if rid == "__whisper__" {
+        if rid.starts_with("__model__:") || rid == "__bench__" {
             c.store(true, Ordering::Relaxed);
         }
     }
 }
 
+#[tauri::command]
+pub fn remove_model(st: State<'_, AppState>, id: String) -> R<()> {
+    if st.running.lock().unwrap().is_some() {
+        return Err("BUSY".into());
+    }
+    localmodels::remove(&models_dir(&st), &id).map_err(e)
+}
+
+/// "Tezlikni o'lchash": o'rnatilgan har bir model 10 soniyalik namunada ishlatiladi (RTF = ishlash vaqti / audio).
+#[tauri::command]
+pub async fn bench_models(app: AppHandle, st: State<'_, AppState>) -> R<Value> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut r = st.running.lock().unwrap();
+        if r.is_some() {
+            return Err("BUSY".into());
+        }
+        *r = Some(("__bench__".into(), cancel.clone()));
+    }
+    let md = models_dir(&st);
+    let res = res_dir(&app)?;
+    let out = run_bench(&app, &md, &res, cancel).await;
+    *st.running.lock().unwrap() = None;
+    out.map_err(|x| pipeline::friendly_error(&x))?;
+    Ok(localmodels::status(&md))
+}
+
+async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path, cancel: Arc<AtomicBool>) -> anyhow::Result<()> {
+    let sample = res.join("worker").join("bench.wav");
+    let dur = media::probe(&sample).await?.duration_ms.max(1) as f64 / 1000.0;
+    let eng = Engines::new(md.to_path_buf(), res.to_path_buf()).with_cancel(cancel.clone());
+    let tmp = md.join("bench_tmp");
+    std::fs::create_dir_all(&tmp)?;
+    let emit = |id: &str, extra: Value| {
+        let _ = app.emit("bench", json!({"id": id, "data": extra}));
+    };
+    let ids: Vec<&str> = ["separator", "whisper", "diarization", "edge", "chatterbox-multi", "chatterbox-vc"].to_vec();
+    for id in ids {
+        if cancel.load(Ordering::Relaxed) {
+            anyhow::bail!("CANCELED");
+        }
+        if id != "separator" && !localmodels::installed(md, id) {
+            continue;
+        }
+        emit(id, json!({"running": true}));
+        let t0 = std::time::Instant::now();
+        let r: anyhow::Result<(f64, String)> = async {
+            match id {
+                "separator" => {
+                    let f = tmp.join("sep.wav");
+                    media::audio_wav(&sample, &f, 0, (dur * 1000.0) as i64, 1).await?;
+                    let pcm = mixdown::read_wav(&f)?;
+                    let (rt, m) = (crate::selftest::ort_lib(res), res.join("vocals.onnx"));
+                    let el = tokio::task::spawn_blocking(move || -> anyhow::Result<f64> {
+                        let mut s = crate::separator::Separator::new(&rt, &m)?;
+                        let t = std::time::Instant::now();
+                        s.vocals(&pcm, &pcm, |_| {})?;
+                        Ok(t.elapsed().as_secs_f64())
+                    })
+                    .await??;
+                    Ok((el / dur, "cpu".into()))
+                }
+                "whisper" => {
+                    eng.transcribe(&sample, Some("en"), None, |_| {}).await?;
+                    Ok((t0.elapsed().as_secs_f64() / dur, "cpu".into()))
+                }
+                "diarization" => {
+                    diarize::run(md, &sample, 0, Some(cancel.clone())).await?;
+                    Ok((t0.elapsed().as_secs_f64() / dur, "cpu".into()))
+                }
+                "edge" => {
+                    let f = tmp.join("edge.mp3");
+                    edge::synthesize("Bu tezlikni o'lchash uchun qisqa namuna gapi. Dublix kompyuteringizda ishlaydi.", "uz-UZ-MadinaNeural", &f).await?;
+                    let d = media::probe(&f).await?.duration_ms.max(1) as f64 / 1000.0;
+                    Ok((t0.elapsed().as_secs_f64() / d, "internet".into()))
+                }
+                _ => eng.bench_engine(id, &sample, &tmp.join(format!("{id}.wav"))).await,
+            }
+        }
+        .await;
+        match r {
+            Ok((rtf, dev)) => {
+                localmodels::save_bench(md, id, rtf, &dev);
+                emit(id, json!({"rtf": rtf, "device": dev}));
+            }
+            Err(x) => emit(id, json!({"error": pipeline::friendly_error(&x)})),
+        }
+    }
+    eng.stop_worker().await;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}
+
 // ------------------------------------------------------------ tillar va ovozlar
 #[tauri::command]
 pub fn list_langs() -> Value {
-    json!(langs::LANGS.iter().map(|l| json!({"code": l.code, "name": l.native, "english": l.english})).collect::<Vec<_>>())
+    json!(langs::LANGS.iter().map(|l| json!({"code": l.code, "name": l.native, "english": l.english,
+        "chatterbox": engines::tts_supports("chatterbox", l.code)})).collect::<Vec<_>>())
 }
 
-/// Tanlangan TTS modelining ovozlari.
+/// TTS ovozlari (Edge: dublyaj tilidagi ovozlar; Chatterbox: klon / standart).
 #[tauri::command]
-pub async fn list_voices(app: AppHandle, st: State<'_, AppState>, engine: String) -> R<Value> {
+pub async fn list_voices(app: AppHandle, st: State<'_, AppState>, engine: String, lang: String) -> R<Value> {
     let eng = engines_for(&app, &st)?;
-    let v = eng.voices(&engine).await.map_err(|x| pipeline::friendly_error(&x))?;
+    let v = eng.voices(&engine, &lang).await.map_err(|x| pipeline::friendly_error(&x))?;
     Ok(json!(v))
 }
 
-/// Ovoz namunasi: bir marta yaratiladi va diskda saqlanadi (qayta pul sarflanmaydi).
+/// Ovoz namunasi: bir marta yaratiladi va diskda saqlanadi.
 #[tauri::command]
 pub async fn preview_voice(app: AppHandle, st: State<'_, AppState>, engine: String, voice: String, lang: String) -> R<String> {
+    if voice == "clone" {
+        return Err("CLONE_NO_PREVIEW".into());
+    }
     let clean = |x: &str| x.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
     let (safe, eng_tag, lang_tag) = (clean(&voice), clean(&engine), clean(&lang));
     let dir = st.base.join("voices");
@@ -259,12 +291,41 @@ pub async fn preview_voice(app: AppHandle, st: State<'_, AppState>, engine: Stri
     }
     let eng = engines_for(&app, &st)?;
     let raw = dir.join(format!("{eng_tag}_{safe}_{lang_tag}.audio"));
-    eng.tts(&engine, langs::sample_sentence(&lang), &voice, &lang, &raw).await.map_err(|x| pipeline::friendly_error(&x))?;
+    let r = eng.tts(&engine, langs::sample_sentence(&lang), &voice, &lang, None, &raw).await;
+    eng.stop_worker().await;
+    r.map_err(|x| pipeline::friendly_error(&x))?;
     media::ffmpeg(&["-i", raw.to_str().unwrap_or(""), "-c:a", "libmp3lame", "-b:a", "128k", mp3.to_str().unwrap_or("")])
         .await
         .map_err(e)?;
     let _ = std::fs::remove_file(raw);
     Ok(mp3.to_string_lossy().into())
+}
+
+// ------------------------------------------------------------ yangiliklar, tariflar, yordam (server)
+#[tauri::command]
+pub async fn list_news() -> R<Value> {
+    auth::public_get("/api/news").await.map_err(e)
+}
+
+#[tauri::command]
+pub async fn list_plans() -> R<Value> {
+    auth::public_get("/api/plans").await.map_err(e)
+}
+
+#[tauri::command]
+pub async fn support_thread(st: State<'_, AppState>) -> R<Value> {
+    let token = st.secrets.get("session").ok_or("SESSION_EXPIRED")?;
+    auth::support_get(&token, &auth::device_id(&st.base)).await.map_err(e)
+}
+
+#[tauri::command]
+pub async fn support_send(st: State<'_, AppState>, text: String) -> R<()> {
+    let t = text.trim();
+    if t.is_empty() || t.chars().count() > 2000 {
+        return Err("BAD_TEXT".into());
+    }
+    let token = st.secrets.get("session").ok_or("SESSION_EXPIRED")?;
+    auth::support_send(&token, &auth::device_id(&st.base), t).await.map_err(e)
 }
 
 // ------------------------------------------------------------ loyihalar
@@ -280,33 +341,24 @@ pub fn get_project(st: State<'_, AppState>, id: String) -> R<Project> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String, source: String,
-                      target_lang: String, voice: Option<String>, keep_background: Option<bool>,
-                      mode: Option<String>, stt: Option<String>, translator: Option<String>,
-                      tts: Option<String>) -> R<Project> {
+                      target_lang: String, keep_background: Option<bool>, tts: Option<String>, vc: Option<String>,
+                      diarize: Option<bool>, speakers_n: Option<u32>) -> R<Project> {
     let ub = user_base(&st)?;
     if langs::get(&target_lang).is_none() {
         return Err("BAD_LANG".into());
     }
-    let mode = mode.unwrap_or_else(|| "auto".into());
-    if !["auto", "manual", "pro"].contains(&mode.as_str()) {
-        return Err("BAD_MODE".into());
-    }
-    let voice = voice.unwrap_or_default();
-    let stt = stt.unwrap_or_else(|| "local".into());
-    if !engines::STT_ENGINES.iter().any(|x| x.id == stt) {
-        return Err("BAD_STT".into());
-    }
-    if mode == "pro" && stt == "local" {
-        return Err("PRO_NEEDS_CLOUD_STT".into());
-    }
-    let translator = translator.unwrap_or_else(|| "manual".into());
-    if translator != "manual" && engines::provider_of(&translator).is_none() {
-        return Err("BAD_TRANSLATOR".into());
-    }
-    let tts = tts.unwrap_or_else(|| "google:gemini".into());
+    let tts = tts.unwrap_or_else(|| "edge".into());
     if !engines::TTS_ENGINES.iter().any(|x| x.id == tts) {
         return Err("BAD_TTS".into());
+    }
+    if !engines::tts_supports(&tts, &target_lang) {
+        return Err(format!("LANG_NOT_SUPPORTED:{target_lang}"));
+    }
+    let vc = vc.unwrap_or_else(|| "none".into());
+    if !engines::VC_ENGINES.iter().any(|x| x.0 == vc) {
+        return Err("BAD_VC".into());
     }
     let source = source.trim().to_string();
     if source_kind == "url" && !(source.starts_with("http://") || source.starts_with("https://")) {
@@ -326,11 +378,12 @@ pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String
         name.trim().to_string()
     };
     let p = Project {
-        id, name, created_at: chrono_now(), source_kind, source, media_path: None, target_lang, voice,
+        id, name, created_at: chrono_now(), source_kind, source, media_path: None, target_lang, voice: String::new(),
         keep_background: keep_background.unwrap_or(true),
-        mode, voices: Default::default(), speakers: vec![], waiting: None,
+        mode: "simple".into(), voices: Default::default(), speakers: vec![], waiting: None,
         source_lang: None, duration_ms: 0, status: Status::Draft, stage: String::new(), progress: 0.0,
-        error: None, parts: vec![], output: None, stt, translator, tts,
+        error: None, parts: vec![], output: None, stt: "local".into(), translator: "manual".into(), tts,
+        diarize: diarize.unwrap_or(false), speakers_n: speakers_n.unwrap_or(0).min(20), vc,
     };
     project::save(&ub, &p).map_err(e)?;
     Ok(p)
@@ -369,17 +422,13 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
     if !sub.allowed {
         return Err(format!("SUB_{}", sub.reason.unwrap_or_else(|| "expired".into()).to_uppercase()));
     }
-    // kalitlar oldindan tekshiriladi — yo'q bo'lsa jarayon boshlanmaydi
+    // kerakli modellar oldindan tekshiriladi — yo'q bo'lsa jarayon boshlanmaydi (Sozlamalar -> Modellar)
     let pr = project::load(&ub, &id).map_err(e)?;
-    let k = keys(&st)?;
-    let probe = Engines::new(k.clone(), models_dir(&st), PathBuf::new());
-    probe.require(&pr.stt).map_err(e)?;
-    if pr.mode != "manual" {
-        if pr.translator != "manual" {
-            probe.require(&pr.translator).map_err(e)?;
-        }
-        probe.require(&pr.tts).map_err(e)?;
+    if pr.is_legacy() {
+        return Err("LEGACY_PROJECT".into());
     }
+    let probe = Engines::new(models_dir(&st), PathBuf::new());
+    probe.require(&pipeline::required_models(&pr)).map_err(e)?;
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut r = st.running.lock().unwrap();
@@ -397,7 +446,7 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
         model: res_dir.join("vocals.onnx"),
         eng: {
             let (lb, lid, la) = (ub.clone(), id.clone(), app.clone());
-            Engines::new(k, models_dir(&st), res_dir.clone())
+            Engines::new(models_dir(&st), res_dir.clone())
                 .with_log(move |m| {
                     pipeline::project_log(&lb, &lid, m);
                     let _ = la.emit("progress", json!({"id": lid, "detail": m}));
@@ -496,7 +545,7 @@ pub fn recover(base: &std::path::Path) {
     }
 }
 
-// ------------------------------------------------------------ 2-rejim (Qo'lda)
+// ------------------------------------------------------------ tarjima va ovoz (foydalanuvchidan)
 /// Kutilayotgan part uchun tarjima prompti va (tarjima bo'lsa) TTS matni.
 #[tauri::command]
 pub fn manual_info(st: State<'_, AppState>, id: String) -> R<Value> {
@@ -506,7 +555,7 @@ pub fn manual_info(st: State<'_, AppState>, id: String) -> R<Value> {
     let sample = p.speakers.first().and_then(|s| s.sample.clone());
     let Some(part) = w.part else { return Ok(json!({"kind": w.kind, "sample": sample})) };
     let segs = pipeline::part_segments(&ub, &id, part).map_err(e)?;
-    let mut out = json!({"kind": w.kind, "part": part, "count": segs.len(), "sample": sample, "mode": p.mode,
+    let mut out = json!({"kind": w.kind, "part": part, "count": segs.len(), "sample": sample, "tts": p.tts,
                          "prompt": manual::translation_prompt(&p.target_lang, &segs)});
     let tr = pipeline::part_dir(&ub, &id, part).join("translated.srt");
     if let Ok(t) = std::fs::read_to_string(&tr) {
@@ -529,12 +578,12 @@ pub fn submit_translation(st: State<'_, AppState>, id: String, part: usize, text
     std::fs::write(d.join("translated.srt"), crate::srt::format(&tr)).map_err(e)?;
     let _ = std::fs::remove_file(d.join("clips.json"));
     let mut p = project::load(&ub, &id).map_err(e)?;
-    if p.mode == "manual" {
-        // qo'lda rejim: endi foydalanuvchi audio yuklaydi
+    if p.tts == "upload" {
+        // ovozni foydalanuvchi o'zi yuklaydi
         p.waiting = Some(project::Waiting { kind: "audio".into(), part: Some(part) });
         p.stage = "wait_audio".into();
     } else {
-        // avtomatik/pro rejim + qo'lda tarjima: TTS o'zimiz qilamiz, davom etamiz
+        // TTS kompyuterda qilinadi, davom etamiz
         p.waiting = None;
     }
     project::save(&ub, &p).map_err(e)?;
@@ -558,7 +607,7 @@ pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: Stri
     Ok(())
 }
 
-// ------------------------------------------------------------ 3-rejim (Pro)
+// ------------------------------------------------------------ gapiruvchilarga ovoz
 #[tauri::command]
 pub fn submit_voices(st: State<'_, AppState>, id: String, voices: std::collections::BTreeMap<String, String>) -> R<()> {
     let ub = user_base(&st)?;
@@ -616,22 +665,27 @@ pub async fn save_file(app: AppHandle, from: String) -> R<bool> {
     }
 }
 
-/// Tarjima subtitri (.srt) faylining yo'li (tayyor loyiha uchun).
-fn srt_path(st: &AppState, id: &str) -> R<PathBuf> {
-    let ub = user_base(st)?;
-    let p = project::load(&ub, id).map_err(e)?;
-    let out = PathBuf::from(p.output.ok_or("NOT_READY")?);
-    let srt = out.with_extension("srt");
-    if !srt.exists() {
-        return Err("NO_SUBTITLES".into());
-    }
-    Ok(srt)
-}
-
-/// Subtitrni (.srt) foydalanuvchi tanlagan joyga saqlash.
+/// "SRT olish": tayyor videoni qayta SRT qiladi (matn tarjimadan), keyin saqlash oynasi.
 #[tauri::command]
 pub async fn save_srt(app: AppHandle, st: State<'_, AppState>, id: String) -> R<bool> {
-    let from = srt_path(&st, &id)?;
+    let ub = user_base(&st)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut r = st.running.lock().unwrap();
+        if r.is_some() {
+            return Err("BUSY".into());
+        }
+        *r = Some((format!("__srt__:{id}"), cancel.clone()));
+    }
+    let eng = Engines::new(models_dir(&st), res_dir(&app)?).with_cancel(cancel);
+    let a = app.clone();
+    let pid = id.clone();
+    let res = pipeline::final_srt(&eng, &ub, &id, move |x| {
+        let _ = a.emit("srt", json!({"id": pid, "progress": x}));
+    })
+    .await;
+    *st.running.lock().unwrap() = None;
+    let from = res.map_err(|x| pipeline::friendly_error(&x))?;
     let name = from.file_name().and_then(|s| s.to_str()).unwrap_or("subtitles.srt").to_string();
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog().file().set_file_name(&name).add_filter("SRT", &["srt"]).save_file(move |f| {
@@ -666,43 +720,30 @@ mod tests {
         let tag = uuid::Uuid::new_v4().to_string()[..8].to_string();
         let dir = std::env::temp_dir().join(format!("dublix_users_{tag}"));
         let st = state(&dir);
-        // eski versiya: umumiy loyiha va umumiy kalit
+        // eski versiya: umumiy loyiha va eski API kaliti
         std::fs::create_dir_all(dir.join("projects/old1")).unwrap();
         std::fs::write(dir.join("projects/old1/project.json"), "{}").unwrap();
         st.secrets.set("replicate", "r8_legacy_key_000");
         let (a, b) = (format!("Ali{tag}"), format!("vali{tag}"));
 
-        // 1-akkaunt kiradi -> eski ma'lumotlar unga o'tadi
+        // 1-akkaunt kiradi -> eski loyihalar unga o'tadi, eski kalit o'chiriladi
         st.secrets.set("username", &a);
         migrate_legacy(&st, &a);
         let ua = user_base(&st).unwrap();
         assert!(ua.join("projects/old1/project.json").exists());
         assert!(!dir.join("projects").exists());
-        assert_eq!(key(&st).unwrap(), "r8_legacy_key_000");
         assert!(st.secrets.get("replicate").is_none());
 
-        // 2-akkaunt: bo'sh, kalit yo'q, 1-akkauntnikini ko'rmaydi
+        // 2-akkaunt: bo'sh, 1-akkauntnikini ko'rmaydi
         st.secrets.set("username", &b);
         migrate_legacy(&st, &b);
         let ub = user_base(&st).unwrap();
         assert_ne!(ua, ub);
         assert!(project::list(&ub).is_empty());
-        assert_eq!(key(&st).unwrap_err(), "NO_REPLICATE_KEY");
-        st.secrets.set(&key_name(&st).unwrap(), "r8_vali_key_111");
-
-        // 1-akkauntga qaytish: o'z kaliti
-        st.secrets.set("username", &a);
-        assert_eq!(key(&st).unwrap(), "r8_legacy_key_000");
-        st.secrets.set("username", &b);
-        assert_eq!(key(&st).unwrap(), "r8_vali_key_111");
 
         // username bo'lmasa — hech qaysi papka ochilmaydi
         st.secrets.delete("username");
         assert_eq!(user_base(&st).unwrap_err(), "SESSION_EXPIRED");
-
-        for u in [&a, &b] {
-            st.secrets.delete(&format!("replicate:{}", safe_user(u)));
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
