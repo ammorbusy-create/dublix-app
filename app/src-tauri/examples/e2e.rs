@@ -86,6 +86,7 @@ async fn main() {
                         let text = manual::tts_text(&tr);
                         let f = d.join("manual_audio.wav");
                         eng.tts("chatterbox", &text, "default", &lang, None, &f).await.unwrap();
+                        eng.stop_worker().await; // haqiqiy foydalanuvchi faylni tashqarida yasaydi — xotira bo'shasin
                         println!("  audio: {} s", mixdown::read_wav(&f).map(|x| x.len() / 24_000).unwrap_or(0));
                         p.waiting = None;
                     }

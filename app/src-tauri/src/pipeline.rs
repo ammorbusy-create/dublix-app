@@ -793,15 +793,19 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
         let text: Vec<String> = idxs.iter().map(|&k| segs[k].text.clone()).collect();
         ctx.eng.tts(&p.tts, &text.join("\n"), &voice, &p.target_lang, r.as_deref(), &raw).await?;
         ctx.check()?;
-        let src = if vc_on && r.is_some() {
-            let out = work.join(format!("tts_{ji}_vc.wav"));
-            ctx.eng.vc(&p.vc, &raw, r.as_deref().unwrap(), &out).await?;
-            out
-        } else {
-            raw.clone()
-        };
-        made.push(src);
-        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.7 * (ji + 1) as f32 / nj as f32)}));
+        made.push(raw);
+        (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.5 * (ji + 1) as f32 / nj as f32)}));
+    }
+    // STS hamma bo'laklarga TTS'dan KEYIN (Dvigatelda model bir marta almashadi)
+    if vc_on {
+        for (ji, idxs) in jobs.iter().enumerate() {
+            if let Some(r) = reference(&speaker_of(idxs[0])) {
+                let out = work.join(format!("tts_{ji}_vc.wav"));
+                ctx.eng.vc(&p.vc, &made[ji], &r, &out).await?;
+                made[ji] = out;
+            }
+            (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.5 + 0.2 * (ji + 1) as f32 / nj as f32)}));
+        }
     }
     if uses_engine {
         ctx.eng.stop_worker().await;

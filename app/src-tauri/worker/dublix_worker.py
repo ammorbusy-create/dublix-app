@@ -48,7 +48,24 @@ CB_LANGS = {"ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "j
             "sw", "tr", "zh"}
 
 
+def _only(name):
+    """Xotirada bir vaqtda faqat bitta katta model (8 GB'li kompyuterlar uchun)."""
+    for k in list(_models):
+        if k != name:
+            del _models[k]
+    if name not in _models:
+        import gc
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
 def cb_multi():
+    _only("cb_multi")
     if "cb_multi" not in _models:
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS
         dev = device()
@@ -58,6 +75,7 @@ def cb_multi():
 
 
 def cb_vc():
+    _only("cb_vc")
     if "cb_vc" not in _models:
         from chatterbox.vc import ChatterboxVC
         dev = device()

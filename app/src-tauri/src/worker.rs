@@ -68,14 +68,30 @@ impl Worker {
     /// So'rov yuboradi; oraliq holatlar `progress(0..1, xabar)` ga beriladi.
     pub async fn call(&self, mut req: Value, cancel: Option<Arc<AtomicBool>>, progress: impl Fn(f32, &str)) -> Result<Value> {
         let mut guard = self.proc.lock().await;
-        if guard.is_none() {
-            *guard = Some(self.start().await?);
-        }
         let id = self.seq.fetch_add(1, Ordering::Relaxed);
         req["id"] = json!(id);
+        let line = format!("{req}\n");
+        // jarayon o'lib qolgan bo'lsa (masalan, xotira yetmay tizim to'xtatgan) — bir marta qayta ishga tushiramiz
+        for attempt in 0..2 {
+            if guard.is_none() {
+                *guard = Some(self.start().await?);
+            }
+            let p = guard.as_mut().unwrap();
+            let sent = async {
+                p.stdin.write_all(line.as_bytes()).await?;
+                p.stdin.flush().await
+            }
+            .await;
+            match sent {
+                Ok(()) => break,
+                Err(e) if attempt == 0 => {
+                    let _ = e;
+                    *guard = None;
+                }
+                Err(e) => bail!("Dvigatel bilan aloqa uzildi: {e}"),
+            }
+        }
         let p = guard.as_mut().unwrap();
-        p.stdin.write_all(format!("{req}\n").as_bytes()).await?;
-        p.stdin.flush().await?;
         loop {
             let line = tokio::select! {
                 l = p.lines.next_line() => l?,
