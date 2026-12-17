@@ -27,11 +27,22 @@ const errText = (e) => {
     return (DICT[S.lang]["E_" + code] || s).replace("{a}", a || "").replace("{b}", b || "");
   }
   if (s.startsWith("NETWORK")) return t("E_NETWORK");
+  if (s.startsWith("BUSY")) return busyText(s);
   const m = /^(MODEL_MISSING|LANG_NOT_SUPPORTED|EDGE_HTTP):?([a-z0-9_-]*)/.exec(s);
   if (m) return t("E_" + m[1]).replace("{m}", modelName(m[2]));
   return DICT[S.lang]["E_" + s] || s;
 };
 const modelName = (id) => (id === "whisper" ? t("whisper_t") : id ? t("mname_" + id) : "");
+/** "BUSY:model:<id>" | "BUSY:project:<id>" | "BUSY:bench" | "BUSY:srt:<id>" -> aniq matn */
+function busyText(s) {
+  const [, kind, id] = String(s).split(":");
+  const proj = id && (S.projects || []).find((x) => x.id === id);
+  if (kind === "model") return t("E_BUSY_MODEL").replace("{m}", modelName(id));
+  if (kind === "bench") return t("E_BUSY_BENCH");
+  if (kind === "srt") return t("E_BUSY_SRT");
+  if (kind === "project") return t("E_BUSY_PROJECT").replace("{p}", proj ? proj.name : "");
+  return t("E_BUSY");
+}
 document.documentElement.dataset.theme = S.theme;
 // ------------------------------------------------------------------ DOM yordamchilari
 function h(tag, props, ...kids) {
@@ -85,6 +96,21 @@ const openUrl = (u) => invoke("open_url", { url: u }).catch((x) => toast(errText
 const fmtDate = (ts) => { const d = new Date(ts * 1000); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
 const fmtTime = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const langName = (code) => (S.langs.find((l) => l.code === code) || { name: code }).name;
+
+/** Loyiha logi ilovaning o'zida: oxirgi qatorlar, nusxalash va faylni ochish. */
+async function logModal(id) {
+  let txt = "";
+  try { txt = await invoke("read_log", { id }); } catch (x) { return toast(errText(x), true); }
+  const bg = h("div", { class: "modal-bg", onclick: (e) => e.target === bg && bg.remove() });
+  const pre = h("pre", { class: "log-view" }, txt || t("log_empty"));
+  bg.append(h("div", { class: "modal", style: "max-width:820px;width:92vw" }, h("h3", {}, t("log")), pre,
+    h("div", { class: "row" },
+      h("button", { class: "btn", onclick: () => bg.remove() }, t("close")),
+      txt && h("button", { class: "btn", onclick: () => invoke("open_log", { id }).catch((x) => toast(errText(x), true)) }, t("log_open")),
+      txt && h("button", { class: "btn primary", onclick: async () => { try { await navigator.clipboard.writeText(txt); toast("✓ " + t("copied")); } catch { toast(t("copy_fail"), true); } } }, t("copy")))));
+  document.body.append(bg);
+  pre.scrollTop = pre.scrollHeight;
+}
 
 function subExpiredModal() {
   modal({ title: t("sub_expired_t"), text: t("sub_expired_d"),
@@ -181,6 +207,7 @@ function projectsPage() {
     h("button", { class: "btn primary", onclick: () => go("new") }, svg(I.plus, 16), t("nav_new"))));
   const body = h("div", {}); wrap.append(body);
   invoke("list_projects").then((list) => {
+    S.projects = list;
     if (!list.length) {
       body.append(h("div", { class: "empty" }, h("div", { class: "big" }, svg(I.film, 24)), h("h3", {}, t("empty_title")), h("p", {}, t("empty_sub")),
         h("button", { class: "btn primary", onclick: () => go("new") }, svg(I.plus, 16), t("nav_new"))));
@@ -249,6 +276,12 @@ function handleStartError(x) {
   const s = String(x);
   if (s.startsWith("SUB_")) subExpiredModal();
   else if (s === "SESSION_EXPIRED") { S.auth = { logged_in: false }; render(); toast(t("E_SESSION_EXPIRED"), true); }
+  else if (s.startsWith("BUSY")) {
+    const [, kind, id] = s.split(":");
+    const act = kind === "model" || kind === "bench" ? { label: t("open_models"), cls: "primary", fn: () => go("settings") }
+      : kind === "project" || kind === "srt" ? { label: t("open_project"), cls: "primary", fn: () => go("project", id) } : null;
+    modal({ title: t("busy_t"), text: busyText(s), actions: [{ label: t("close") }].concat(act ? [act] : []) });
+  }
   else if (s.startsWith("MODEL_MISSING:")) modal({ title: t("model_missing_t"), text: t("model_missing_d").replace("{m}", modelName(s.split(":")[1])),
     actions: [{ label: t("close") }, { label: t("open_models"), cls: "primary", fn: () => go("settings") }] });
   else toast(errText(x), true);
@@ -528,7 +561,7 @@ function projectPage() {
     else if (status !== "done" && !waiting) actions.append(h("button", { class: "btn primary", onclick: async () => {
       try { await invoke("start_project", { id: p.id }); S.live[p.id] = { status: "running", progress: p.progress, stage: p.stage }; draw(); }
       catch (x) { handleStartError(x); } } }, p.parts.length ? t("resume") : t("start")));
-    actions.append(h("button", { class: "btn ghost", title: "log.txt", onclick: () => invoke("open_log", { id: p.id }).catch((x) => toast(errText(x), true)) }, "📄 " + t("log")));
+    actions.append(h("button", { class: "btn ghost", title: "log.txt", onclick: () => logModal(p.id) }, "📄 " + t("log")));
     if (!running) actions.append(h("button", { class: "btn ghost danger", onclick: () => modal({ title: t("delete_q"), text: t("delete_q2"),
       actions: [{ label: t("no") }, { label: t("delete"), cls: "primary", fn: async () => { await invoke("delete_project", { id: p.id }); go("projects"); } }] }) }, t("delete")));
 

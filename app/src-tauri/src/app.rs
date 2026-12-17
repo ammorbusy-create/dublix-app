@@ -51,6 +51,51 @@ fn migrate_legacy(st: &AppState, username: &str) {
     st.secrets.delete("replicate");
 }
 
+/// Ilova bir vaqtda bitta og'ir ish qiladi (loyiha, model yuklash, tezlik o'lchash, SRT olish).
+/// Band bo'lsa — nima band ekanini aytadigan kod: BUSY:project:<id> | BUSY:model:<id> | BUSY:bench | BUSY:srt:<id>.
+fn busy_code(key: &str) -> String {
+    if let Some(m) = key.strip_prefix("__model__:") {
+        format!("BUSY:model:{m}")
+    } else if key == "__bench__" {
+        "BUSY:bench".into()
+    } else if let Some(p) = key.strip_prefix("__srt__:") {
+        format!("BUSY:srt:{p}")
+    } else {
+        format!("BUSY:project:{key}")
+    }
+}
+
+fn lock_running(st: &AppState) -> std::sync::MutexGuard<'_, Option<(String, Arc<AtomicBool>)>> {
+    st.running.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Ishni egallaydi; band bo'lsa BUSY:... qaytaradi.
+fn claim(st: &AppState, key: &str, cancel: &Arc<AtomicBool>) -> R<()> {
+    let mut r = lock_running(st);
+    if let Some((k, _)) = r.as_ref() {
+        return Err(busy_code(k));
+    }
+    *r = Some((key.to_string(), cancel.clone()));
+    Ok(())
+}
+
+/// Ish tugaganda (xato yoki kutilmagan qulash — panic bo'lsa ham) "band" belgisini bo'shatadi.
+/// Faqat o'zi egallagan belgini bo'shatadi (keyingi ishni tasodifan o'chirib yubormaydi).
+struct RunGuard {
+    app: AppHandle,
+    key: String,
+}
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        if let Some(s) = self.app.try_state::<AppState>() {
+            let mut r = lock_running(&s);
+            if r.as_ref().map(|x| x.0 == self.key).unwrap_or(false) {
+                *r = None;
+            }
+        }
+    }
+}
+
 fn e<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
 }
@@ -100,7 +145,7 @@ pub async fn login(st: State<'_, AppState>, username: String, password: String) 
 
 #[tauri::command]
 pub async fn logout(st: State<'_, AppState>) -> R<()> {
-    if let Some((_, c)) = st.running.lock().unwrap().as_ref() {
+    if let Some((_, c)) = lock_running(&st).as_ref() {
         c.store(true, Ordering::Relaxed);
     }
     if let Some(t) = st.secrets.get("session") {
@@ -121,7 +166,7 @@ pub fn app_info() -> Value {
 #[tauri::command]
 pub fn models_status(st: State<'_, AppState>) -> Value {
     let mut v = localmodels::status(&models_dir(&st));
-    v["busy"] = json!(st.running.lock().unwrap().as_ref().map(|r| r.0.clone()));
+    v["busy"] = json!(lock_running(&st).as_ref().map(|r| r.0.clone()));
     v
 }
 
@@ -132,19 +177,14 @@ pub async fn install_model(app: AppHandle, st: State<'_, AppState>, id: String) 
         return Err("BAD_MODEL".into());
     }
     let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut r = st.running.lock().unwrap();
-        if r.is_some() {
-            return Err("BUSY".into());
-        }
-        *r = Some((format!("__model__:{id}"), cancel.clone()));
-    }
+    let key = format!("__model__:{id}");
+    claim(&st, &key, &cancel)?;
+    let _guard = RunGuard { app: app.clone(), key };
     let (a, mid) = (app.clone(), id.clone());
     let prog: localmodels::Progress = Arc::new(move |step: &str, done: u64, total: u64| {
         let _ = a.emit("model", json!({"id": mid, "step": step, "done": done, "total": total}));
     });
     let res = localmodels::install(&models_dir(&st), &res_dir(&app)?, &id, cancel, prog).await;
-    *st.running.lock().unwrap() = None;
     match res {
         Ok(()) => {
             let _ = app.emit("model", json!({"id": id, "ready": true}));
@@ -160,7 +200,7 @@ pub async fn install_model(app: AppHandle, st: State<'_, AppState>, id: String) 
 
 #[tauri::command]
 pub fn cancel_install(st: State<'_, AppState>) {
-    if let Some((rid, c)) = st.running.lock().unwrap().as_ref() {
+    if let Some((rid, c)) = lock_running(&st).as_ref() {
         if rid.starts_with("__model__:") || rid == "__bench__" {
             c.store(true, Ordering::Relaxed);
         }
@@ -169,8 +209,8 @@ pub fn cancel_install(st: State<'_, AppState>) {
 
 #[tauri::command]
 pub fn remove_model(st: State<'_, AppState>, id: String) -> R<()> {
-    if st.running.lock().unwrap().is_some() {
-        return Err("BUSY".into());
+    if let Some((k, _)) = lock_running(&st).as_ref() {
+        return Err(busy_code(k));
     }
     localmodels::remove(&models_dir(&st), &id).map_err(e)
 }
@@ -179,17 +219,11 @@ pub fn remove_model(st: State<'_, AppState>, id: String) -> R<()> {
 #[tauri::command]
 pub async fn bench_models(app: AppHandle, st: State<'_, AppState>) -> R<Value> {
     let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut r = st.running.lock().unwrap();
-        if r.is_some() {
-            return Err("BUSY".into());
-        }
-        *r = Some(("__bench__".into(), cancel.clone()));
-    }
+    claim(&st, "__bench__", &cancel)?;
+    let _guard = RunGuard { app: app.clone(), key: "__bench__".into() };
     let md = models_dir(&st);
     let res = res_dir(&app)?;
     let out = run_bench(&app, &md, &res, cancel).await;
-    *st.running.lock().unwrap() = None;
     out.map_err(|x| pipeline::friendly_error(&x))?;
     Ok(localmodels::status(&md))
 }
@@ -397,9 +431,20 @@ fn chrono_now() -> i64 {
 }
 
 /// "Boshlash": avval obuna serverda tekshiriladi, keyin jarayon fonda ishlaydi.
+/// Boshlanmasa ham sababi loyiha logiga yoziladi (log doim ochiladi).
 #[tauri::command]
 pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
-    let ub = user_base(&st)?;
+    let r = start_inner(app, &st, id.clone()).await;
+    if let (Err(x), Ok(ub)) = (&r, user_base(&st)) {
+        if project::dir(&ub, &id).exists() {
+            pipeline::project_log(&ub, &id, &format!("=== boshlanmadi: {x}"));
+        }
+    }
+    r
+}
+
+async fn start_inner(app: AppHandle, st: &AppState, id: String) -> R<()> {
+    let ub = user_base(st)?;
     let token = st.secrets.get("session").ok_or("SESSION_EXPIRED")?;
     let sub = match auth::check(&token, &auth::device_id(&ub)).await {
         Ok(s) => {
@@ -430,16 +475,12 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
     if pr.is_legacy() {
         return Err("LEGACY_PROJECT".into());
     }
-    let probe = Engines::new(models_dir(&st), PathBuf::new());
+    let probe = Engines::new(models_dir(st), PathBuf::new());
     probe.require(&pipeline::required_models(&pr)).map_err(e)?;
     let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut r = st.running.lock().unwrap();
-        if r.is_some() {
-            return Err("BUSY".into());
-        }
-        *r = Some((id.clone(), cancel.clone()));
-    }
+    claim(st, &id, &cancel)?;
+    // vazifa ishga tushmasa ham (pastdagi xatolar) belgi bo'shasin
+    let guard = RunGuard { app: app.clone(), key: id.clone() };
     let res_dir = res_dir(&app)?;
     let lib = crate::selftest::ort_lib(&res_dir);
     let emitter = app.clone();
@@ -449,7 +490,7 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
         model: res_dir.join("vocals.onnx"),
         eng: {
             let (lb, lid, la) = (ub.clone(), id.clone(), app.clone());
-            Engines::new(models_dir(&st), res_dir.clone())
+            Engines::new(models_dir(st), res_dir.clone())
                 .with_log(move |m| {
                     pipeline::project_log(&lb, &lid, m);
                     let _ = la.emit("progress", json!({"id": lid, "detail": m}));
@@ -465,6 +506,7 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
     let app2 = app.clone();
     pipeline::project_log(&ub, &id, &format!("=== boshlandi (Dublix {}) ===", env!("CARGO_PKG_VERSION")));
     tauri::async_runtime::spawn(async move {
+        let _guard = guard; // vazifa tugasa yoki qulasa — "band" belgisi bo'shaydi
         let result = pipeline::run(&ctx, &id).await;
         match &result {
             Ok(()) => pipeline::project_log(&base, &id, "=== tayyor ==="),
@@ -477,9 +519,6 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
                     // foydalanuvchi javobini kutyapmiz — pipeline holatni o'zi saqlagan
                     let _ = app2.emit("progress", json!({"id": id, "stage": p.stage, "progress": p.progress, "status": p.status,
                                                           "parts": p.parts, "waiting": p.waiting, "final": true}));
-                    if let Some(s) = app2.try_state::<AppState>() {
-                        *s.running.lock().unwrap() = None;
-                    }
                     return;
                 }
                 p.status = if msg == "CANCELED" { Status::Canceled } else { Status::Error };
@@ -494,16 +533,13 @@ pub async fn start_project(app: AppHandle, st: State<'_, AppState>, id: String) 
             let _ = app2.emit("progress", json!({"id": id, "stage": p.stage, "progress": p.progress, "status": p.status,
                                                   "parts": p.parts, "error": p.error, "final": true}));
         }
-        if let Some(s) = app2.try_state::<AppState>() {
-            *s.running.lock().unwrap() = None;
-        }
     });
     Ok(())
 }
 
 #[tauri::command]
 pub fn cancel_project(st: State<'_, AppState>, id: String) {
-    if let Some((rid, c)) = st.running.lock().unwrap().as_ref() {
+    if let Some((rid, c)) = lock_running(&st).as_ref() {
         if *rid == id {
             c.store(true, Ordering::Relaxed);
         }
@@ -512,14 +548,14 @@ pub fn cancel_project(st: State<'_, AppState>, id: String) {
 
 #[tauri::command]
 pub fn running_project(st: State<'_, AppState>) -> Option<String> {
-    st.running.lock().unwrap().as_ref().map(|x| x.0.clone())
+    lock_running(&st).as_ref().map(|x| x.0.clone())
 }
 
 #[tauri::command]
 pub fn delete_project(st: State<'_, AppState>, id: String) -> R<()> {
     let ub = user_base(&st)?;
-    if st.running.lock().unwrap().as_ref().map(|x| x.0 == id).unwrap_or(false) {
-        return Err("BUSY".into());
+    if lock_running(&st).as_ref().map(|x| x.0 == id).unwrap_or(false) {
+        return Err(busy_code(&id));
     }
     if id.contains("..") || id.contains('/') || id.contains('\\') {
         return Err("BAD_ID".into());
@@ -673,13 +709,9 @@ pub async fn save_file(app: AppHandle, from: String) -> R<bool> {
 pub async fn save_srt(app: AppHandle, st: State<'_, AppState>, id: String) -> R<bool> {
     let ub = user_base(&st)?;
     let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut r = st.running.lock().unwrap();
-        if r.is_some() {
-            return Err("BUSY".into());
-        }
-        *r = Some((format!("__srt__:{id}"), cancel.clone()));
-    }
+    let key = format!("__srt__:{id}");
+    claim(&st, &key, &cancel)?;
+    let _guard = RunGuard { app: app.clone(), key };
     let eng = Engines::new(models_dir(&st), res_dir(&app)?).with_cancel(cancel);
     let a = app.clone();
     let pid = id.clone();
@@ -687,7 +719,7 @@ pub async fn save_srt(app: AppHandle, st: State<'_, AppState>, id: String) -> R<
         let _ = a.emit("srt", json!({"id": pid, "progress": x}));
     })
     .await;
-    *st.running.lock().unwrap() = None;
+    drop(_guard); // saqlash oynasini kutayotganda ilova band bo'lmasin
     let from = res.map_err(|x| pipeline::friendly_error(&x))?;
     let name = from.file_name().and_then(|s| s.to_str()).unwrap_or("subtitles.srt").to_string();
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -698,6 +730,18 @@ pub async fn save_srt(app: AppHandle, st: State<'_, AppState>, id: String) -> R<
         Some(to) => std::fs::copy(&from, to).map(|_| true).map_err(e),
         None => Ok(false),
     }
+}
+
+/// Loyiha logining oxirgi qismi (ilova ichida ko'rsatish uchun). Log yo'q bo'lsa — bo'sh.
+#[tauri::command]
+pub fn read_log(st: State<'_, AppState>, id: String) -> R<String> {
+    if id.contains("..") || id.contains('/') || id.contains('\\') {
+        return Err("BAD_ID".into());
+    }
+    let f = project::dir(&user_base(&st)?, &id).join("log.txt");
+    let txt = std::fs::read_to_string(&f).unwrap_or_default();
+    let lines: Vec<&str> = txt.lines().collect();
+    Ok(lines[lines.len().saturating_sub(400)..].join("\n"))
 }
 
 /// Loyiha logini tizim dasturida ochish.
@@ -713,6 +757,21 @@ pub fn open_log(app: AppHandle, st: State<'_, AppState>, id: String) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_says_what_is_running() {
+        assert_eq!(busy_code("__model__:chatterbox-uz"), "BUSY:model:chatterbox-uz");
+        assert_eq!(busy_code("__bench__"), "BUSY:bench");
+        assert_eq!(busy_code("__srt__:p1"), "BUSY:srt:p1");
+        assert_eq!(busy_code("p7"), "BUSY:project:p7");
+        let dir = std::env::temp_dir().join(format!("dublix_busy_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = state(&dir);
+        let c = Arc::new(AtomicBool::new(false));
+        claim(&st, "__model__:silero", &c).unwrap();
+        assert_eq!(claim(&st, "p1", &c).unwrap_err(), "BUSY:model:silero");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn state(dir: &std::path::Path) -> AppState {
         AppState { base: dir.to_path_buf(), secrets: Secrets::new(dir), running: Mutex::new(None) }

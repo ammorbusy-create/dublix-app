@@ -113,7 +113,7 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
             ctx.update(&mut p, "download", 0.0);
             let ctx_emit = ctx.emit.clone();
             let pid = p.id.clone();
-            let f = media::download_url(&p.source, &dir, move |x| {
+            let f = media::download_url(&p.source, &dir, ctx.cancel.clone(), move |x| {
                 ctx_emit(json!({"id": pid, "stage": "download", "progress": x * 0.1}));
             })
             .await?;
