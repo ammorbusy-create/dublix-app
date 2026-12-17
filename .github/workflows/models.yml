@@ -62,7 +62,7 @@ jobs:
         run: |
           set -e
           if ! gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then
-            gh release create "$TAG" -R "$PUBLIC_REPO" --title "Modellar (v1)" --notes "Dublix ilovasi yuklab oladigan model fayllari. Litsenziyalar: LICENSES.txt" --prerelease --latest=false
+            gh release create "$TAG" -R "$PUBLIC_REPO" --title "Modellar (v1)" --notes "Dublix ilovasi yuklab oladigan model fayllari. Litsenziyalar: LICENSES.txt" --prerelease
           fi
           gh release upload "$TAG" out/* -R "$PUBLIC_REPO" --clobber
           echo "TAYYOR: https://github.com/$PUBLIC_REPO/releases/tag/$TAG"
