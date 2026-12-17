@@ -10,25 +10,58 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
+/// SRT modelining 3 varianti (bir xil large-v3, faqat aniqlik/hajm farqi). Ilova o'rnatilganlarning eng kuchlisini ishlatadi.
+pub struct Variant {
+    pub id: &'static str,
+    pub file: &'static str,
+    pub url: &'static str,
+    /// to'liq yuklangan faylning eng kichik hajmi
+    pub min_bytes: u64,
+}
+pub const VARIANTS: &[Variant] = &[
+    // eng kuchlisi birinchi
+    Variant { id: "whisper-f16", file: "ggml-large-v3.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin", min_bytes: 3_000_000_000 },
+    Variant { id: "whisper-q8", file: "ggml-large-v3-q8_0.bin", url: "https://github.com/ammorbusy-create/dublix-releases/releases/download/models-v1/ggml-large-v3-q8_0.bin", min_bytes: 1_500_000_000 },
+    Variant { id: "whisper", file: "ggml-large-v3-q5_0.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin", min_bytes: 1_000_000_000 },
+];
 pub const MODEL_FILE: &str = "ggml-large-v3-q5_0.bin";
-pub const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin";
-/// To'liq yuklangan modelning eng kichik hajmi (taxminan 1.08 GB)
-const MODEL_MIN_BYTES: u64 = 1_000_000_000;
 pub const VAD_FILE: &str = "silero-vad.bin";
 
-pub fn model_path(models_dir: &Path) -> PathBuf {
-    models_dir.join(MODEL_FILE)
+pub fn variant(id: &str) -> Option<&'static Variant> {
+    VARIANTS.iter().find(|v| v.id == id)
 }
 
-pub fn model_ready(models_dir: &Path) -> bool {
-    let p = model_path(models_dir);
+fn variant_ready(models_dir: &Path, v: &Variant) -> bool {
+    let p = models_dir.join(v.file);
     #[allow(unused_mut)]
-    let mut min = MODEL_MIN_BYTES;
+    let mut min = v.min_bytes;
     #[cfg(debug_assertions)]
     if std::env::var("DUBLIX_WHISPER_TEST_MODEL").is_ok() {
         min = 1; // sinov: kichik test modeli
     }
     std::fs::metadata(&p).map(|m| m.len() >= min).unwrap_or(false) && has_magic(&p)
+}
+
+/// Shu variant o'rnatilganmi.
+pub fn installed(models_dir: &Path, id: &str) -> bool {
+    variant(id).map(|v| variant_ready(models_dir, v)).unwrap_or(false)
+}
+
+/// Ishlatiladigan model: o'rnatilganlarning eng kuchlisi (hech biri bo'lmasa — yengil variant yo'li).
+pub fn model_path(models_dir: &Path) -> PathBuf {
+    VARIANTS.iter().find(|v| variant_ready(models_dir, v)).map(|v| models_dir.join(v.file)).unwrap_or_else(|| models_dir.join(MODEL_FILE))
+}
+
+/// Kamida bitta variant o'rnatilganmi.
+pub fn model_ready(models_dir: &Path) -> bool {
+    VARIANTS.iter().any(|v| variant_ready(models_dir, v))
+}
+
+pub fn remove(models_dir: &Path, id: &str) {
+    if let Some(v) = variant(id) {
+        let _ = std::fs::remove_file(models_dir.join(v.file));
+        let _ = std::fs::remove_file(models_dir.join(format!("{}.part", v.file)));
+    }
 }
 
 fn has_magic(p: &Path) -> bool {
@@ -38,13 +71,14 @@ fn has_magic(p: &Path) -> bool {
 }
 
 /// Modelni yuklab oladi (uzilsa davom ettiradi). `progress(yuklangan, jami)`.
-pub async fn download_model(models_dir: &Path, cancel: Arc<AtomicBool>, progress: impl Fn(u64, u64)) -> Result<()> {
-    if model_ready(models_dir) {
+pub async fn download_model(models_dir: &Path, id: &str, cancel: Arc<AtomicBool>, progress: impl Fn(u64, u64)) -> Result<()> {
+    let v = variant(id).ok_or_else(|| anyhow!("BAD_MODEL"))?;
+    if variant_ready(models_dir, v) {
         return Ok(());
     }
     std::fs::create_dir_all(models_dir)?;
-    let part = models_dir.join(format!("{MODEL_FILE}.part"));
-    let url = crate::net::base("whisper_model", MODEL_URL);
+    let part = models_dir.join(format!("{}.part", v.file));
+    let url = crate::net::base(if v.id == "whisper" { "whisper_model" } else { v.id }, v.url);
     let http = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).build()?;
     let mut tries = 0;
     loop {
@@ -97,11 +131,11 @@ pub async fn download_model(models_dir: &Path, cancel: Arc<AtomicBool>, progress
         }
     }
     let len = std::fs::metadata(&part)?.len();
-    if len < MODEL_MIN_BYTES || !has_magic(&part) {
+    if len < v.min_bytes || !has_magic(&part) {
         let _ = std::fs::remove_file(&part);
         bail!("model fayli buzilgan ({len} bayt) — qayta yuklang");
     }
-    std::fs::rename(&part, model_path(models_dir))?;
+    std::fs::rename(&part, models_dir.join(v.file))?;
     Ok(())
 }
 

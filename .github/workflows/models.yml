@@ -1,0 +1,68 @@
+name: Models
+
+# "models" branch'ga push: ilova yuklab oladigan, lekin rasmiy omborlarda yo'q model fayllarini yasab,
+# public reponing "models-v1" relizga (prerelease, "latest" EMAS — sayt havolalari buzilmaydi) qo'yadi.
+#  * ggml-large-v3-q8_0.bin — rasmiy ggml-large-v3.bin (f16) dan whisper.cpp v1.9.6 whisper-quantize bilan
+#  * t3_uz.safetensors      — UAzimov/Uzbek-tts-chatterbox LoRA + ResembleAI/chatterbox t3_cfg (scripts/models/merge_uz.py)
+on:
+  push:
+    branches: [models]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    env:
+      PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'ammorbusy-create/dublix-releases' }}
+      TAG: models-v1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Joy bo'shatish
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: SRT q8
+        run: |
+          set -e
+          git clone -q --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp wcpp
+          cmake -S wcpp -B wcpp/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF >/dev/null
+          cmake --build wcpp/build -j4 --target whisper-quantize >/dev/null
+          mkdir -p out
+          curl -sfL -o f16.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin
+          wcpp/build/bin/whisper-quantize f16.bin out/ggml-large-v3-q8_0.bin q8_0 | tail -4
+          rm f16.bin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: O'zbekcha ovoz modeli (birlashtirish)
+        run: |
+          set -e
+          python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install -q safetensors numpy
+          mkdir -p dl
+          H=https://huggingface.co
+          curl -sfL -o dl/t3_cfg.safetensors $H/ResembleAI/chatterbox/resolve/main/t3_cfg.safetensors
+          curl -sfL -o dl/adapter_model.safetensors $H/UAzimov/Uzbek-tts-chatterbox/resolve/main/adapter_model.safetensors
+          curl -sfL -o dl/adapter_config.json $H/UAzimov/Uzbek-tts-chatterbox/resolve/main/adapter_config.json
+          curl -sfL -o out/uz_tokenizer.json $H/UAzimov/Uzbek-tts-chatterbox/resolve/main/checkpoints/ckpt-20000-reconstructed/tokenizer.json
+          python -I scripts/models/merge_uz.py dl out
+          rm -rf dl
+      - name: Litsenziyalar va nazorat summalari
+        run: |
+          cat > out/LICENSES.txt <<'TXT'
+          ggml-large-v3-q8_0.bin — OpenAI Whisper large-v3 (MIT, Copyright (c) 2022 OpenAI), ggml format: whisper.cpp (MIT, Copyright (c) 2023-2024 The ggml authors). 8-bit kvantlash: whisper.cpp v1.9.6 whisper-quantize.
+          t3_uz.safetensors, uz_tokenizer.json — Chatterbox (MIT, Copyright (c) 2025 Resemble AI) + UAzimov/Uzbek-tts-chatterbox LoRA (MIT). Training data: USC (CC-BY-4.0), Mozilla Common Voice Uzbek (CC-0).
+          TXT
+          sed -i 's/^ *//' out/LICENSES.txt
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && ls -l)
+      - name: Public relizga
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -e
+          if ! gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$PUBLIC_REPO" --title "Modellar (v1)" --notes "Dublix ilovasi yuklab oladigan model fayllari. Litsenziyalar: LICENSES.txt" --prerelease
+          fi
+          gh release upload "$TAG" out/* -R "$PUBLIC_REPO" --clobber
+          echo "TAYYOR: https://github.com/$PUBLIC_REPO/releases/tag/$TAG"

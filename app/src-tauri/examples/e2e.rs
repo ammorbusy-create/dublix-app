@@ -69,7 +69,7 @@ async fn main() {
                         // AI o'rnida: har bir gapga uzunligiga mos ruscha jumla
                         let reply: String = segs.iter().enumerate().map(|(i, s)| {
                             let n = ((s.end_ms - s.start_ms) / 900).clamp(1, 6) as usize;
-                            let words = ["это", "очень", "хороший", "тестовый", "пример", "речи"];
+                            let words: [&str; 6] = if lang == "uz" { ["bu", "juda", "yaxshi", "sinov", "namunasi", "gapi"] } else { ["это", "очень", "хороший", "тестовый", "пример", "речи"] };
                             format!("{} | {}\n", i + 1, (0..n).map(|k| words[(i + k) % 6]).collect::<Vec<_>>().join(" ") + ".")
                         }).collect();
                         let texts = manual::parse_translation(&reply, segs.len()).unwrap();

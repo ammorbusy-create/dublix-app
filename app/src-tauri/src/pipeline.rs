@@ -144,14 +144,14 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     } else if full_srt.exists() && !p.diarize {
         srt::parse(&std::fs::read_to_string(&full_srt)?)
     } else {
-        ctx.update(&mut p, "transcribe", 0.1);
-        let mp3 = work.join("full.mp3");
-        media::audio_for_stt(&media_path, &mp3, None, None).await?;
+        // Whisper musiqa/shovqinni emas, faqat inson ovozini eshitsin: avval vokal ajratiladi
+        let mp3 = clean_voice_for_stt(ctx, &mut p, &media_path, info.duration_ms, &work).await?;
         ctx.check()?;
+        ctx.update(&mut p, "transcribe", 0.12);
         let (emit, pid) = (ctx.emit.clone(), p.id.clone());
         let speakers = p.diarize.then_some(p.speakers_n);
         let t = ctx.eng.transcribe(&mp3, None, speakers, move |x| {
-            emit(json!({"id": pid, "stage": "transcribe", "progress": 0.1 + 0.05 * x}));
+            emit(json!({"id": pid, "stage": "transcribe", "progress": 0.12 + 0.03 * x}));
         }).await?;
         p.source_lang = t.language.clone();
         let segs = models::words_to_segments(&t.words);
@@ -260,6 +260,7 @@ pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
     if let Some(all) = merge_subs(&work, p.parts.len()) {
         std::fs::write(&srt_out, srt::format(&all))?;
     }
+    let _ = std::fs::remove_file(work.join(BG_FULL));
     p.output = Some(final_out.to_string_lossy().into());
     p.status = Status::Done;
     ctx.update(&mut p, "done", 1.0);
@@ -348,8 +349,8 @@ pub fn required_models(p: &Project) -> Vec<&'static str> {
     if p.diarize {
         v.push("diarization");
     }
-    if p.tts == "chatterbox" {
-        v.extend(["engine", "chatterbox-multi"]);
+    if matches!(p.tts.as_str(), "chatterbox" | "silero" | "kokoro") {
+        v.extend(["engine", crate::engines::tts_model(&p.tts, &p.target_lang)]);
     }
     if p.vc == "chatterbox-vc" {
         v.extend(["engine", "chatterbox-vc"]);
@@ -551,6 +552,14 @@ async fn process_part(
     }
     if !bg_path.exists() && !p.keep_background {
         write_stereo(&bg_path, &vec![0.0; mixdown::ms_to_samples(part_len)], &vec![0.0; mixdown::ms_to_samples(part_len)])?;
+    }
+    // SRT oldidan butun audio ajratilgan bo'lsa — fon o'sha fayldan aniq kesib olinadi (model qayta ishlamaydi)
+    let bg_full = work.parent().map(|w| w.join(BG_FULL)).filter(|f| f.exists());
+    if !bg_path.exists() {
+        if let Some(full) = &bg_full {
+            let (l, r) = read_stereo_range(full, mixdown::ms_to_samples(plan.start_ms), mixdown::ms_to_samples(part_len))?;
+            write_stereo(&bg_path, &l, &r)?;
+        }
     }
     if !bg_path.exists() {
         let mix_wav = work.join("mix.wav");
@@ -783,7 +792,8 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
 
     // 1) hamma bo'laklar ovozga (+ STS)  2) Dvigatel to'xtatiladi (xotira)  3) har bir bo'lak qayta SRT va kesish
     let nj = jobs.len();
-    let uses_engine = p.tts == "chatterbox" || vc_on;
+    // Dvigateldagi modellar (keyin xotiradan bo'shatiladi — Whisper uchun joy)
+    let uses_engine = matches!(p.tts.as_str(), "chatterbox" | "silero" | "kokoro") || vc_on;
     let mut made: Vec<PathBuf> = Vec::with_capacity(nj);
     for (ji, idxs) in jobs.iter().enumerate() {
         let k0 = idxs[0];
@@ -973,6 +983,170 @@ fn fade(x: &mut [f32]) {
     }
 }
 
+/// Butun videoning foni (fon = aralash − vokal), partlar shundan kesib oladi.
+const BG_FULL: &str = "background_full.wav";
+/// Vokal ajratish bo'lagi (part o'lchami bilan bir xil — xotira avvalgidek) va bo'laklar ustma-ust tushadigan qism.
+const SEP_CHUNK_MS: i64 = split::TARGET_MS;
+const SEP_OVERLAP_MS: i64 = 2_000;
+
+/// SRT'dan oldin: butun audio bo'laklab vokal/fonga ajratiladi va qayta ulanadi.
+/// Whisper va diarizatsiya faqat toza vokalni eshitadi (musiqa, effekt, shovqin yo'q) — gap vaqtlari aniqroq,
+/// demak partlarga kesish va 50/50 ham to'g'ri pauzaga tushadi. Fon saqlanadi (keyin partlarda ishlatiladi).
+async fn clean_voice_for_stt(ctx: &Ctx, p: &mut Project, media_path: &Path, duration_ms: i64, work: &Path) -> Result<PathBuf> {
+    let mp3 = work.join("full_vocals.mp3");
+    let bg_full = work.join(BG_FULL);
+    if mp3.exists() && (bg_full.exists() || !p.keep_background) {
+        return Ok(mp3);
+    }
+    ctx.update(p, "separate", 0.1);
+    let mix = work.join("mix_full.wav");
+    media::audio_wav(media_path, &mix, 0, duration_ms + 1_000, 2).await?;
+    ctx.check()?;
+    let vocals = work.join("vocals_full.wav");
+    let bg_tmp = work.join("background_full.part.wav");
+    let (rt, model) = (ctx.runtime_lib.clone(), ctx.model.clone());
+    let (emit, pid, cancel) = (ctx.emit.clone(), p.id.clone(), ctx.cancel.clone());
+    let keep_bg = p.keep_background;
+    let (mix2, voc2, bg2) = (mix.clone(), vocals.clone(), bg_tmp.clone());
+    let peak = tokio::task::spawn_blocking(move || -> Result<f32> {
+        let mut sep = Separator::new(&rt, &model)?;
+        separate_chunked(
+            &mix2,
+            &voc2,
+            keep_bg.then_some(bg2.as_path()),
+            mixdown::ms_to_samples(SEP_CHUNK_MS),
+            mixdown::ms_to_samples(SEP_OVERLAP_MS),
+            |l, r| sep.vocals(l, r, |_| {}),
+            |x| emit(json!({"id": pid, "stage": "separate", "progress": 0.1 + 0.02 * x})),
+            || cancel.load(Ordering::Relaxed),
+        )
+        // sep shu yerda yo'qoladi — Whisper yuklanishidan oldin xotira bo'shaydi
+    })
+    .await??;
+    let _ = std::fs::remove_file(&mix);
+    ctx.check()?;
+    if keep_bg {
+        std::fs::rename(&bg_tmp, &bg_full)?;
+    }
+    // ajratilgan vokal ko'pincha past chiqadi — Whisper past ovozda gapni takrorlab yuboradi: balandlik ko'tariladi
+    media::audio_for_stt_gain(&vocals, &mp3, stt_gain_db(peak)).await?;
+    let _ = std::fs::remove_file(&vocals);
+    Ok(mp3)
+}
+
+/// `mix` (stereo WAV) bo'laklab ajratiladi: har bo'lak oldingisi bilan `overlap` namuna ustma-ust olinadi va vokal
+/// u yerda chiziqli silliq o'tadi (ulangan joyda sakrash bo'lmaydi). Chiqish: mono vokal (16 bit) va ixtiyoriy
+/// stereo fon (float, fon = aralash − vokal — partdagi formula bilan bir xil). Uzunlik aralash bilan aynan teng.
+#[allow(clippy::too_many_arguments)]
+fn separate_chunked(
+    mix: &Path,
+    vocals_out: &Path,
+    bg_out: Option<&Path>,
+    chunk: usize,
+    overlap: usize,
+    mut sep: impl FnMut(&[f32], &[f32]) -> Result<(Vec<f32>, Vec<f32>)>,
+    mut progress: impl FnMut(f32),
+    canceled: impl Fn() -> bool,
+) -> Result<f32> {
+    let mut rd = hound::WavReader::open(mix)?;
+    let spec = rd.spec();
+    let ch = spec.channels as usize;
+    let n = rd.duration() as usize;
+    let vspec = hound::WavSpec { channels: 1, sample_rate: spec.sample_rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut vw = hound::WavWriter::create(vocals_out, vspec)?;
+    let bspec = hound::WavSpec { channels: 2, sample_rate: spec.sample_rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut bw = match bg_out {
+        Some(p) => Some(hound::WavWriter::create(p, bspec)?),
+        None => None,
+    };
+    let chunk = chunk.max(overlap * 2).max(1);
+    // `hold`: oldingi bo'lakning oxirgi `overlap` vokali — [written, written + hold.len()) oralig'i, hali yozilmagan
+    let mut hold: Option<(Vec<f32>, Vec<f32>)> = None;
+    let mut written = 0usize;
+    let mut peak = 0f32;
+    let max = (1i64 << (spec.bits_per_sample.max(1) - 1)) as f32;
+    while written < n {
+        if canceled() {
+            bail!("CANCELED");
+        }
+        let pre = hold.as_ref().map(|h| h.0.len()).unwrap_or(0);
+        let a = written;
+        let e = (a + pre + chunk).min(n);
+        rd.seek(a as u32)?;
+        let mut l = Vec::with_capacity(e - a);
+        let mut r = Vec::with_capacity(e - a);
+        {
+            let mut it: Box<dyn Iterator<Item = f32>> = match spec.sample_format {
+                hound::SampleFormat::Float => Box::new(rd.samples::<f32>().map(|x| x.unwrap_or(0.0))),
+                hound::SampleFormat::Int => Box::new(rd.samples::<i32>().map(move |x| x.map(|v| v as f32 / max).unwrap_or(0.0))),
+            };
+            for _ in a..e {
+                let x0 = it.next().unwrap_or(0.0);
+                let x1 = if ch > 1 { it.next().unwrap_or(0.0) } else { x0 };
+                for _ in 2..ch {
+                    it.next();
+                }
+                l.push(x0);
+                r.push(x1);
+            }
+        }
+        let (mut vl, mut vr) = sep(&l, &r)?;
+        vl.resize(l.len(), 0.0);
+        vr.resize(r.len(), 0.0);
+        if let Some((hl, hr)) = hold.take() {
+            for k in 0..pre {
+                let w = (k as f32 + 0.5) / pre as f32;
+                vl[k] = hl[k] * (1.0 - w) + vl[k] * w;
+                vr[k] = hr[k] * (1.0 - w) + vr[k] * w;
+            }
+        }
+        let last = e >= n;
+        let upto = if last { l.len() } else { (l.len() - overlap).max(pre) };
+        for k in 0..upto {
+            let m = (vl[k] + vr[k]) * 0.5;
+            peak = peak.max(m.abs());
+            vw.write_sample((m.clamp(-1.0, 1.0) * 32767.0) as i16)?;
+            if let Some(w) = bw.as_mut() {
+                w.write_sample(l[k] - vl[k])?;
+                w.write_sample(r[k] - vr[k])?;
+            }
+        }
+        written += upto;
+        progress(e as f32 / n as f32);
+        if last {
+            break;
+        }
+        hold = Some((vl[upto..].to_vec(), vr[upto..].to_vec()));
+    }
+    vw.finalize()?;
+    if let Some(w) = bw {
+        w.finalize()?;
+    }
+    Ok(peak)
+}
+
+/// Vokal cho'qqisi −1 dBFS ga ko'tariladi (ko'pi bilan +30 dB; baland ovoz pasaytirilmaydi).
+fn stt_gain_db(peak: f32) -> f32 {
+    if peak <= 1e-6 {
+        return 0.0;
+    }
+    (-1.0 - 20.0 * peak.log10()).clamp(0.0, 30.0)
+}
+
+/// Stereo WAV'ning [start, start+len) namunalari (fayl oxirida qisqa bo'lishi mumkin).
+fn read_stereo_range(path: &Path, start: usize, len: usize) -> Result<(Vec<f32>, Vec<f32>)> {
+    let mut rd = hound::WavReader::open(path)?;
+    let ch = rd.spec().channels as usize;
+    let n = rd.duration() as usize;
+    let a = start.min(n);
+    let e = (start + len).min(n);
+    rd.seek(a as u32)?;
+    let all: Vec<f32> = rd.samples::<f32>().take((e - a) * ch).collect::<std::result::Result<_, _>>()?;
+    let l = all.iter().step_by(ch).copied().collect();
+    let r = all.iter().skip(1.min(ch - 1)).step_by(ch).copied().collect();
+    Ok((l, r))
+}
+
 fn read_stereo(path: &Path) -> Result<(Vec<f32>, Vec<f32>)> {
     let r = hound::WavReader::open(path)?;
     let ch = r.spec().channels as usize;
@@ -997,7 +1171,7 @@ fn write_stereo(path: &Path, l: &[f32], r: &[f32]) -> Result<()> {
 pub fn friendly_error(e: &anyhow::Error) -> String {
     let s = format!("{e:#}");
     // ma'lum kodlar: interfeys tarjima qiladi
-    for code in ["MODEL_MISSING:", "LANG_NOT_SUPPORTED:", "EDGE_HTTP:", "EDGE_OFFLINE", "EDGE_NO_AUDIO", "LEGACY_PROJECT", "WHISPER_MODEL_MISSING"] {
+    for code in ["MODEL_MISSING:", "LANG_NOT_SUPPORTED:", "EDGE_HTTP:", "EDGE_OFFLINE", "EDGE_NO_AUDIO", "LEGACY_PROJECT", "WHISPER_MODEL_MISSING", "SILERO_TEXT"] {
         if let Some(i) = s.find(code) {
             let tail = &s[i..];
             let end = tail.find([' ', '\n', ',', ')']).unwrap_or(tail.len());
@@ -1080,6 +1254,47 @@ mod local_tests {
     }
 
     #[test]
+    fn chunked_separation_keeps_length_and_bg_formula() {
+        let dir = std::env::temp_dir().join(format!("dublix_sep_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mix = dir.join("mix.wav");
+        let n = 10_007usize;
+        let mut v = Vec::new();
+        for k in 0..n {
+            v.push(((k as f32) * 0.01).sin() * 0.5);
+            v.push(((k as f32) * 0.013).cos() * 0.5);
+        }
+        mixdown::write_wav_f32(&mix, &v, 2).unwrap();
+        let (voc, bg) = (dir.join("v.wav"), dir.join("bg.wav"));
+        let mut calls = 0;
+        // soxta "model": vokal = aralashning 0.6 qismi
+        let peak = separate_chunked(&mix, &voc, Some(&bg), 3000, 400,
+            |l, r| { calls += 1; Ok((l.iter().map(|x| x * 0.6).collect(), r.iter().map(|x| x * 0.6).collect())) },
+            |_| {}, || false).unwrap();
+        assert!(calls >= 4);
+        assert!(peak > 0.15 && peak < 0.3, "peak {peak}");
+        assert_eq!(stt_gain_db(0.0), 0.0);
+        assert!((stt_gain_db(0.1) - 19.0).abs() < 0.01);
+        assert_eq!(stt_gain_db(1e-4), 30.0);
+        assert_eq!(stt_gain_db(1.0), 0.0);
+        let vv = mixdown::read_wav(&voc).unwrap();
+        assert_eq!(vv.len(), n);
+        let (bl, br) = read_stereo(&bg).unwrap();
+        assert_eq!(bl.len(), n);
+        for k in 0..n {
+            assert!((bl[k] - v[2 * k] * 0.4).abs() < 1e-5, "bg l {k}");
+            assert!((br[k] - v[2 * k + 1] * 0.4).abs() < 1e-5, "bg r {k}");
+            assert!((vv[k] - (v[2 * k] + v[2 * k + 1]) * 0.3).abs() < 2e-4, "voc {k}");
+        }
+        let (pl, _) = read_stereo_range(&bg, 5000, 1000).unwrap();
+        assert_eq!(pl.len(), 1000);
+        assert!((pl[0] - v[10_000] * 0.4).abs() < 1e-5);
+        let (tail, _) = read_stereo_range(&bg, 9_900, 1000).unwrap();
+        assert_eq!(tail.len(), 107);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn required_models_follow_choices() {
         let mut p: Project = serde_json::from_value(json!({
             "id": "x", "name": "n", "created_at": 0, "source_kind": "file", "source": "a.mp4", "media_path": null,
@@ -1092,6 +1307,12 @@ mod local_tests {
         p.vc = "chatterbox-vc".into();
         assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "chatterbox-vc"]);
         assert!(p.needs_reference());
+        p.vc = "none".into();
+        p.tts = "chatterbox".into();
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "chatterbox-uz"]);
+        p.tts = "silero".into();
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "silero"]);
+        assert!(!p.is_legacy());
         p.tts = "replicate:gemini".into();
         assert!(p.is_legacy());
     }
