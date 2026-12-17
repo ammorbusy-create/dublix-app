@@ -215,30 +215,54 @@ pub async fn concat_parts_with_audio(parts: &[PathBuf], audio: &Path, out: &Path
 }
 
 /// Link orqali videoni yuklab oladi (yt-dlp). `progress` 0..1.
-pub async fn download_url(url: &str, dir: &Path, mut progress: impl FnMut(f32)) -> Result<PathBuf> {
+pub async fn download_url(url: &str, dir: &Path, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, mut progress: impl FnMut(f32)) -> Result<PathBuf> {
+    use std::sync::atomic::Ordering;
+    use tokio::io::AsyncReadExt;
     let tmpl = dir.join("source.%(ext)s");
     let mut child = cmd("yt-dlp")
-        .args(["--no-playlist", "--newline", "--no-part", "--no-mtime", "-f",
+        .args(["--no-playlist", "--newline", "--no-part", "--no-mtime", "--no-warnings", "--socket-timeout", "30", "--retries", "5", "-f",
                "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
                "--merge-output-format", "mp4", "--ffmpeg-location"])
         .arg(bin("ffmpeg"))
         .arg("-o")
         .arg(&tmpl)
         .arg(url)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .context("yt-dlp ishga tushmadi")?;
+    // stderr parallel o'qiladi: aks holda u to'lib qolsa yt-dlp to'xtab, ilova abadiy kutib qolardi
+    let mut stderr = child.stderr.take().unwrap();
+    let err_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf).await;
+        String::from_utf8_lossy(&buf).to_string()
+    });
     let stdout = child.stdout.take().unwrap();
     let mut lines = BufReader::new(stdout).lines();
-    while let Some(line) = lines.next_line().await? {
-        if let Some(c) = RE_PCT.captures(&line) {
-            progress(c[1].parse::<f32>().unwrap_or(0.0) / 100.0);
+    loop {
+        tokio::select! {
+            l = lines.next_line() => match l? {
+                Some(line) => {
+                    if let Some(c) = RE_PCT.captures(&line) {
+                        progress(c[1].parse::<f32>().unwrap_or(0.0) / 100.0);
+                    }
+                }
+                None => break,
+            },
+            _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = child.kill().await;
+                    bail!("CANCELED");
+                }
+            }
         }
     }
-    let out = child.wait_with_output().await?;
-    if !out.status.success() {
-        let e = String::from_utf8_lossy(&out.stderr);
+    let status = child.wait().await?;
+    let e = err_task.await.unwrap_or_default();
+    if !status.success() {
         bail!("Yuklab bo'lmadi: {}", e.lines().filter(|l| l.contains("ERROR")).last().unwrap_or(e.lines().last().unwrap_or("")));
     }
     for ext in ["mp4", "mkv", "webm", "mov", "m4a", "mp3"] {
@@ -262,6 +286,30 @@ mod tests {
         assert!((p.fps - 29.97).abs() < 1e-9);
         assert_eq!((p.width, p.height), (1920, 1080));
         assert!(p.has_video && p.has_audio);
+    }
+
+    /// yt-dlp stderr'ga ko'p yozsa ham (pipe to'lib qolishi) yuklash osilib qolmasligi kerak.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn download_does_not_hang_on_noisy_stderr() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("dublix_dl_{}", std::process::id()));
+        let bin = d.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let fake = bin.join("yt-dlp");
+        // 300 KB ogohlantirish (pipe buferi ~64 KB), keyin progress va fayl
+        std::fs::write(&fake, "#!/bin/sh\nfor i in $(seq 1 3000); do echo 'WARNING: juda uzun ogohlantirish qatori ............................................................' >&2; done\necho '[download]  50.0% of 1MiB'\nfor a in \"$@\"; do last=\"$a\"; prev2=\"$prev\"; prev=\"$a\"; done\nout=$(echo \"$*\" | sed 's/.* -o \\([^ ]*\\) .*/\\1/')\necho video > \"$(dirname \"$out\")/source.mp4\"\necho '[download] 100.0% of 1MiB'\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        std::env::set_var("PATH", path);
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let s2 = seen.clone();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let r = tokio::time::timeout(std::time::Duration::from_secs(20), download_url("https://x.test/v", &d, cancel, move |x| s2.lock().unwrap().push(x))).await;
+        let f = r.expect("osilib qoldi").expect("yuklash xatosi");
+        assert!(f.ends_with("source.mp4"));
+        assert_eq!(*seen.lock().unwrap(), vec![0.5, 1.0]);
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]
