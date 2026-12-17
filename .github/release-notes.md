@@ -1,3 +1,8 @@
+## 🆕 Yangi (v0.4.4)
+- **Qo'lda audio endi 3 xil:** 1) Bitta ovoz — hamma gap bitta faylda; 2) **Har gapiruvchiga alohida ovoz** — har biriga o'z matni va asl ovozidan namuna beriladi, har biriga alohida audio tashlaysiz; 3) Bitta ovoz + klon — ilova har bir gapiruvchining asl ovoziga o'tkazadi.
+- O'zbekcha klonlovchi ovoz olib tashlandi (o'rnatilgan bo'lsa, ~2 GB joy avtomatik bo'shatiladi). O'zbekcha uchun: Onlayn yoki Tez ovozlar + Ovozni o'tkazish.
+- Video kadr tezligi aniq olinadi (uzun videolarda kadr takrorlanib qolmaydi).
+
 ## 🛠 Tuzatishlar (v0.4.3)
 - **Model yuklash «0 / 0 MB» da turib qolgandek ko'rinardi** (o'zbekcha klon, 23 tilli klon, ovozni o'tkazish). Endi har doim haqiqiy MB ko'rinadi; o'zbekcha klonning asosiy fayllarini ilovaning o'zi yuklaydi — uzilsa davom etadi, qotib qolmaydi.
 - To'xtatib qayta «Yuklab olish» bosilsa, tayyor bo'lgan fayllar qaytadan yuklanmaydi.
@@ -12,7 +17,6 @@
 ## 🆕 Yangi (v0.4.0) — aniqroq SRT va yangi ovozlar
 - **Shovqinli videoda ham aniq SRT.** SRT olishdan oldin musiqa va shovqin olib tashlanadi, model faqat inson ovozini eshitadi. Gaplar vaqti aniqroq, partlarga kesish va 50/50 to'g'ri pauzalarga tushadi.
 - **SRT modelining 3 varianti:** Yengil (~1.1 GB), O'rta (~1.7 GB), Maksimal (~3.1 GB). O'rnatilganlarning eng kuchlisi avtomatik ishlatiladi.
-- **O'zbekcha klonlovchi ovoz:** asl gapiruvchining ovozini klonlab o'zbekcha gapiradi.
 - **Tez ovozlar (internetsiz):** Markaziy Osiyo (o'zbek, qozoq, qirg'iz, tojik, rus va b.) va Yevropa (ingliz, ispan, fransuz, italyan, portugal, hind) tillari. Kuchsiz kompyuterda ham juda tez.
 - **Har bir ovozni eshitib ko'rish:** Sozlamalar → Modellar'da til va ovozni tanlab ▶ bosing. Namuna bir marta yaratiladi va doim saqlanadi.
 - Modellar bo'limida har bir model uchun sifat, vazifa, kerakli RAM va CPU/GPU tezligi ko'rsatiladi.

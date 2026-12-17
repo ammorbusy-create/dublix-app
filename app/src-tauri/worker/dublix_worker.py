@@ -146,65 +146,6 @@ def tts_chatterbox(req, rid):
     return {"sr": m.sr, "pieces": len(pieces)}
 
 
-# ------------------------------------------------------------------ o'zbekcha Chatterbox (UAzimov LoRA, birlashtirilgan)
-UZ_BASE = ("ve.safetensors", "s3gen.safetensors", "conds.pt")
-
-
-def cb_uz(model_dir):
-    """model_dir: t3_uz.safetensors + uz_tokenizer.json. Qolgani (ovoz enkoderi, vokoder) — rasmiy ResembleAI/chatterbox."""
-    _only("cb_uz")
-    if "cb_uz" not in _models:
-        import torch
-        from huggingface_hub import hf_hub_download
-        from safetensors.torch import load_file
-        from chatterbox.models.s3gen import S3Gen
-        from chatterbox.models.t3 import T3
-        from chatterbox.models.t3.modules.t3_config import T3Config
-        from chatterbox.models.tokenizers import EnTokenizer
-        from chatterbox.models.voice_encoder import VoiceEncoder
-        from chatterbox.tts import ChatterboxTTS, Conditionals
-        # ilova bu fayllarni o'zi model papkasiga yuklaydi; yo'q bo'lsa (eski o'rnatish) — Hugging Face keshidan
-        base = {f: (os.path.join(model_dir, f) if os.path.exists(os.path.join(model_dir, f)) else hf_hub_download("ResembleAI/chatterbox", f))
-                for f in UZ_BASE}
-        dev = "cuda" if device() == "cuda" else "cpu"
-        ve = VoiceEncoder()
-        ve.load_state_dict(load_file(base["ve.safetensors"]))
-        ve.to(dev).eval()
-        t3 = T3(T3Config(text_tokens_dict_size=2454))
-        sd = {k: v.float() for k, v in load_file(os.path.join(model_dir, "t3_uz.safetensors")).items()}
-        t3.load_state_dict(sd)
-        t3.to(dev).eval()
-        s3 = S3Gen()
-        s3.load_state_dict(load_file(base["s3gen.safetensors"]), strict=False)
-        s3.to(dev).eval()
-        tok = EnTokenizer(os.path.join(model_dir, "uz_tokenizer.json"))
-        conds = Conditionals.load(base["conds.pt"], map_location=torch.device("cpu")).to(dev)
-        _models["cb_uz"] = ChatterboxTTS(t3, s3, ve, tok, dev, conds=conds)
-    return _models["cb_uz"]
-
-
-def tts_chatterbox_uz(req, rid):
-    import torch
-    from uz_normalize import normalize_uz
-    m = cb_uz(req["model_dir"])
-    ref = req.get("ref") or None
-    pieces = split_sentences(normalize_uz(norm_text(req["text"])), 200)
-    if not pieces:
-        raise RuntimeError("EMPTY_TEXT")
-    gap = torch.zeros(1, int(m.sr * 0.28))
-    out = []
-    for i, s in enumerate(pieces):
-        # muallif tavsiyasi: repetition_penalty=2.0 (1.2 gapni yarmida kesadi)
-        kw = {"repetition_penalty": 2.0, "temperature": 0.8, "exaggeration": 0.5, "cfg_weight": 0.5}
-        if ref:
-            kw["audio_prompt_path"] = ref
-        wav = m.generate(s, **kw)
-        out += [wav.cpu(), gap]
-        send({"id": rid, "progress": (i + 1) / len(pieces)})
-    save_wav(req["out"], torch.cat(out, dim=-1), m.sr)
-    return {"sr": m.sr, "pieces": len(pieces)}
-
-
 # ------------------------------------------------------------------ Silero v5 (faqat MIT "cis_base" modeli)
 def silero(path):
     _only("silero")
@@ -371,8 +312,6 @@ def _fetch(req, model):
         cb_multi()
     elif model == "chatterbox-vc":
         cb_vc()
-    elif model == "chatterbox-uz":
-        cb_uz(req["model_dir"])
     elif model == "silero":
         silero(req["model_path"])
     elif model == "kokoro":
@@ -397,9 +336,6 @@ def bench(req, rid):
         dur = sf.info(out).duration
     elif model == "chatterbox-vc":
         vc_chatterbox({"src": sample, "ref": sample, "out": out}, rid)
-    elif model == "chatterbox-uz":
-        tts_chatterbox_uz({"text": "Bu tezlikni o'lchash uchun qisqa gap.", "model_dir": req["model_dir"], "ref": sample, "out": out}, rid)
-        dur = sf.info(out).duration
     elif model == "silero":
         tts_silero({"text": "Bu tezlikni o'lchash uchun qisqa namuna gapi. Dublix kompyuteringizda ishlaydi.", "voice": "uzb_saida",
                     "model": req["model_path"], "out": out}, rid)
@@ -418,7 +354,6 @@ HANDLERS = {
     "tts": lambda req, rid: tts_chatterbox(req, rid),
     "vc": vc_chatterbox,
     "edge": tts_edge,
-    "tts_uz": tts_chatterbox_uz,
     "silero": tts_silero,
     "kokoro": tts_kokoro,
     "fetch": fetch,

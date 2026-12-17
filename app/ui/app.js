@@ -15,7 +15,9 @@ const S = {
     keepBg: localStorage.getItem("keepBg") !== "0",
     tts: ["edge", "chatterbox", "silero", "kokoro", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
     vc: localStorage.getItem("vc") === "chatterbox-vc" ? "chatterbox-vc" : "none",
-    diarize: localStorage.getItem("diarize") === "1", speakersN: Number(localStorage.getItem("speakersN") || 0) },
+    diarize: localStorage.getItem("diarize") === "1", speakersN: Number(localStorage.getItem("speakersN") || 0),
+    // qo'lda audio turi: "single" (bitta ovoz) | "split" (har gapiruvchiga alohida audio) | "clone" (bitta ovoz + klon)
+    upMode: ["single", "split", "clone"].includes(localStorage.getItem("upMode")) ? localStorage.getItem("upMode") : "single" },
   live: {}, running: null,
 };
 const t = (k) => (DICT[S.lang] && DICT[S.lang][k]) || DICT.en[k] || k;
@@ -307,8 +309,10 @@ function rtfOf(id) {
   const gpu = S.models && (S.models.device === "cuda" || S.models.device === "mps" || S.models.gpu === "nvidia" || S.models.gpu === "apple");
   return { v: gpu ? m.rtf_gpu : m.rtf_cpu, measured: false };
 }
-/** TTS uchun kerakli model (klonlovchi ovoz o'zbekchada — alohida o'zbekcha model) */
-const ttsModel = (tts, lang) => tts === "chatterbox" ? (lang === "uz" ? "chatterbox-uz" : "chatterbox-multi") : (tts === "silero" || tts === "kokoro") ? tts : "";
+/** Qo'lda audioda klon «Bitta ovoz + klon» tanlovidan keladi; boshqa ovozlarda — STS tanlovidan */
+const effVc = (d) => d.tts === "upload" ? (d.upMode === "clone" ? "chatterbox-vc" : "none") : d.vc;
+/** TTS uchun kerakli model */
+const ttsModel = (tts) => tts === "chatterbox" ? "chatterbox-multi" : (tts === "silero" || tts === "kokoro") ? tts : "";
 const ttsNeed = (tts, lang) => { const m = ttsModel(tts, lang); return m ? ["engine", m] : []; };
 /** Tanlangan sozlamalar bo'yicha 1 soatlik video uchun taxminiy vaqt (daqiqa). Nutq ~75% deb olinadi. */
 function estimate(d) {
@@ -321,7 +325,7 @@ function estimate(d) {
   if (d.diarize) add("diarization", 60);
   if (d.tts === "edge") add("edge", 45);
   if (ttsModel(d.tts, d.lang)) add(ttsModel(d.tts, d.lang), 45);
-  if (d.vc !== "none") add("chatterbox-vc", 45);
+  if (effVc(d) !== "none") add("chatterbox-vc", 45);
   if (d.keepBg) parts.push((sep || 0.15) * 60);
   parts.push(6);                                  // video yig'ish
   return { minutes: parts.reduce((a, b) => a + b, 0), measured };
@@ -387,12 +391,18 @@ function newPage() {
       [0, 2, 3, 4, 5, 6, 8].map((n) => h("option", { value: n, selected: d.speakersN === n }, n ? String(n) : t("auto"))));
     const diarSeg = h("div", { class: "seg", style: "margin:0" }, [[true, "keep_bg_yes"], [false, "keep_bg_no"]].map(([v, l]) =>
       h("button", { class: d.diarize === v ? "on" : "", onclick: () => save("diarize", "diarize", v) }, t(l))));
+    const upload = d.tts === "upload";
+    // "har gapiruvchiga alohida" gapiruvchilarni ajratmasdan ma'nosiz
+    if (upload && d.upMode === "split" && !d.diarize) { d.diarize = true; localStorage.setItem("diarize", "1"); }
+    const upSel = h("select", { class: "input", onchange: (e) => save("upMode", "upMode", e.target.value) },
+      [["single", "up_single"], ["split", "up_split"], ["clone", "up_clone"]].map(([v, k]) => h("option", { value: v, selected: d.upMode === v }, t(k))));
     opts.replaceChildren(...[
       h("div", { class: "row", style: "align-items:flex-start;margin-bottom:14px" },
         h("div", { class: "grow" }, h("b", {}, t("diarize")), h("p", { class: "desc", style: "margin:4px 0 0" }, t("diarize_d"))), diarSeg),
       d.diarize && field(t("speakers_n"), null, spSel, missNote(["diarization"])),
       field(t("tts_engine"), null, ttsSel, missNote(ttsNeed(d.tts, d.lang))),
-      field(t("vc_engine"), t("vc_hint"), vcSel, missNote(d.vc !== "none" ? ["engine", "chatterbox-vc"] : [])),
+      upload ? field(t("up_mode"), t("up_" + d.upMode + "_d"), upSel, missNote(d.upMode === "clone" ? ["engine", "chatterbox-vc"] : []))
+        : field(t("vc_engine"), t("vc_hint"), vcSel, missNote(d.vc !== "none" ? ["engine", "chatterbox-vc"] : [])),
       missNote(["whisper"])].filter(Boolean));
     const est = estimate(d);
     estBox.replaceChildren(...(est ? [svg(I.cpu, 16), h("span", {}, `${t("est_time")}: `), h("b", {}, "≈ " + fmtDur(est.minutes)),
@@ -409,13 +419,14 @@ function newPage() {
   async function start() {
     if (d.kind === "file" ? !d.file : !d.url) return toast(t("select_source"), true);
     await loadModels(true).catch(() => {});
-    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], ttsNeed(d.tts, d.lang), d.vc !== "none" ? ["engine", "chatterbox-vc"] : []);
+    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], ttsNeed(d.tts, d.lang), effVc(d) !== "none" ? ["engine", "chatterbox-vc"] : []);
     const miss = missing(need);
     if (miss.length) return handleStartError("MODEL_MISSING:" + miss[0]);
     startBtn.disabled = true; startBtn.textContent = t("starting");
     try {
       const p = await invoke("create_project", { name: d.name, sourceKind: d.kind, source: d.kind === "file" ? d.file : d.url,
-        targetLang: d.lang, keepBackground: d.keepBg, tts: d.tts, vc: d.vc, diarize: d.diarize, speakersN: d.speakersN });
+        targetLang: d.lang, keepBackground: d.keepBg, tts: d.tts, vc: effVc(d), diarize: d.diarize, speakersN: d.speakersN,
+        uploadSplit: d.tts === "upload" && d.upMode === "split" });
       try { await invoke("start_project", { id: p.id }); }
       catch (x) { handleStartError(x); go("project", p.id); return; }
       S.draft = { ...d, file: null, url: "", name: "" };
@@ -520,9 +531,36 @@ function waitingCard(p, redraw) {
             try { await invoke("submit_translation", { id: p.id, part: info.part, text: paste.value }); if (manualMode) redraw(); else await resume(); }
             catch (x) { err.textContent = errText(x); }
           } }, t("check_continue"))));
+      } else if (info.by_speaker && info.by_speaker.length) {
+        // har bir gapiruvchiga alohida audio: o'z matni, asl ovozidan namuna, o'z fayli
+        S.onDropAudio = null;
+        const spName = (sp) => { const i = (p.speakers || []).findIndex((x) => x.id === sp); return `${t("speaker")} ${i >= 0 ? i + 1 : sp}`; };
+        const upload = async (sp, path) => {
+          try {
+            const ready = await invoke("submit_audio", { id: p.id, part: info.part, path, speaker: sp });
+            if (ready) await resume(); else redraw();
+          } catch (x) { toast(errText(x), true); }
+        };
+        const done = info.by_speaker.filter((b) => b.uploaded).length;
+        body.replaceChildren(
+          h("h3", { style: "margin-top:14px" }, t("w_audio_split_t")),
+          h("p", { class: "desc" }, t("w_audio_split_d").replace("{n}", info.by_speaker.length)),
+          linkBtns([["Google AI Studio (Gemini 3.8 Flash TTS)", "https://aistudio.google.com/generate-speech"], ["ElevenLabs v4", "https://elevenlabs.io/app/speech-synthesis/text-to-speech"]]),
+          h("p", { class: "hint", style: "margin:10px 0 14px" }, t("audio_hint")),
+          ...info.by_speaker.map((b) => h("div", { class: "card", style: "margin-bottom:12px" },
+            h("div", { class: "row", style: "margin-bottom:8px" },
+              h("b", { class: "grow" }, `${spName(b.speaker)} · ${b.lines} ${t("lines_n")}`),
+              b.sample && h("span", { class: "row small muted" }, t("original_voice_hint"), playButton("sample:" + b.speaker, async () => b.sample)),
+              h("span", { class: "badge " + (b.uploaded ? "done" : "") }, b.uploaded ? "✓ " + t("uploaded") : t("not_uploaded"))),
+            copyBlock(b.text, 5),
+            h("div", { class: "row", style: "justify-content:flex-end;margin-top:10px" },
+              h("button", { class: "btn " + (b.uploaded ? "" : "primary"), onclick: async () => {
+                try { const f = await invoke("pick_file", { kind: "audio" }); if (f) upload(b.speaker, f); } catch (x) { toast(errText(x), true); }
+              } }, svg(I.upload, 16), " ", b.uploaded ? t("replace_audio") : t("pick_audio"))))),
+          h("div", { class: "muted small" }, t("uploaded_count").replace("{a}", done).replace("{n}", info.by_speaker.length)));
       } else {
         const submitAudio = async (path) => {
-          try { await invoke("submit_audio", { id: p.id, part: info.part, path }); S.onDropAudio = null; await resume(); }
+          try { await invoke("submit_audio", { id: p.id, part: info.part, path, speaker: null }); S.onDropAudio = null; await resume(); }
           catch (x) { toast(errText(x), true); }
         };
         S.onDropAudio = submitAudio;
@@ -635,11 +673,11 @@ function resultCard(path, title, id) {
 // ---------- sozlamalar
 const STEP = { download: "step_download", extract: "step_extract", python: "step_python", torch: "step_torch", packages: "step_packages", check: "step_check", fetch: "step_fetch" };
 /** Modellar bo'limida: o'rnatilgan ovoz modelining ovozlarini eshitib ko'rish (namuna bir marta yaratilib saqlanadi). */
-const TRY_ENGINE = { edge: "edge", "chatterbox-multi": "chatterbox", "chatterbox-uz": "chatterbox", silero: "silero", kokoro: "kokoro" };
+const TRY_ENGINE = { edge: "edge", "chatterbox-multi": "chatterbox", silero: "silero", kokoro: "kokoro" };
 function voiceTry(m) {
   const eng = TRY_ENGINE[m.id];
   if (!eng || !m.installed || !S.langs) return null;
-  const langs = S.langs.filter((l) => m.id === "edge" ? true : m.id === "chatterbox-uz" ? l.code === "uz" : m.id === "chatterbox-multi" ? l.chatterbox && l.code !== "uz" : !!l[eng]);
+  const langs = S.langs.filter((l) => m.id === "edge" ? true : m.id === "chatterbox-multi" ? l.chatterbox : !!l[eng]);
   if (!langs.length) return null;
   const st = (S.tryVoice[m.id] = S.tryVoice[m.id] || { lang: langs.some((l) => l.code === S.lang) ? S.lang : langs[0].code, voice: "" });
   const box = h("div", { class: "row wrap", style: "gap:8px;margin-top:10px" });
