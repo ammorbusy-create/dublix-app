@@ -1,3 +1,10 @@
+## 🛠 Tuzatishlar (v0.4.2)
+- **«Boshqa loyiha ishlayapti» xatosi tuzatildi.** Link orqali yuklashda ilova osilib qolishi mumkin edi (yt-dlp ogohlantirishlari to'lib qolganda). Endi bunday bo'lmaydi, «To'xtatish» yuklash paytida ham ishlaydi.
+- Ilova band bo'lsa, endi **aniq nima band ekani** aytiladi (model yuklanmoqda, tezlik o'lchanmoqda yoki qaysi loyiha ishlayapti) va o'sha joyga o'tish tugmasi chiqadi.
+- Jarayon kutilmaganda to'xtasa ham ilova «band» holatida qotib qolmaydi.
+- Model yuklash internet «qotib» qolganda abadiy kutmaydi: 60 soniyada ma'lumot kelmasa qayta uladi, «Bekor qilish» darhol ishlaydi. Dvigatel o'rnatishda ham osilib qolish xavfi yo'qotildi.
+- **Log ilovaning o'zida:** loyiha sahifasida «📄 Log» → oxirgi qatorlar, «Nusxalash» va «Faylni ochish». Jarayon boshlanmagan bo'lsa ham sababi logga yoziladi.
+
 ## 🆕 Yangi (v0.4.0) — aniqroq SRT va yangi ovozlar
 - **Shovqinli videoda ham aniq SRT.** SRT olishdan oldin musiqa va shovqin olib tashlanadi, model faqat inson ovozini eshitadi. Gaplar vaqti aniqroq, partlarga kesish va 50/50 to'g'ri pauzalarga tushadi.
 - **SRT modelining 3 varianti:** Yengil (~1.1 GB), O'rta (~1.7 GB), Maksimal (~3.1 GB). O'rnatilganlarning eng kuchlisi avtomatik ishlatiladi.

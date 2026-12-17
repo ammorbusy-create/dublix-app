@@ -501,3 +501,29 @@ Object.assign(DICT.en, {
   tts_chatterbox: "Cloning voice — on your computer, clones the original",
   try_voice: "Listen:", E_SILERO_TEXT: "The text is not in this voice’s alphabet (e.g. a Kazakh voice needs Cyrillic)",
 });
+
+// ---- v0.4.1: aniq "band" xabarlari va ilova ichidagi log
+Object.assign(DICT.uz, {
+  busy_t: "Ilova hozir band", open_project: "Loyihani ochish",
+  E_BUSY_MODEL: "Hozir model yuklanmoqda: «{m}». Tugashini kuting yoki Sozlamalar → Modellar’da bekor qiling.",
+  E_BUSY_BENCH: "Hozir tezlik o‘lchanmoqda (Sozlamalar → Modellar). Tugashini kuting.",
+  E_BUSY_SRT: "Hozir boshqa loyiha uchun SRT olinmoqda. Tugashini kuting.",
+  E_BUSY_PROJECT: "Hozir boshqa loyiha ishlayapti: «{p}». Tugashini kuting yoki o‘sha loyihani to‘xtating.",
+  log_empty: "Log hali yo‘q — jarayon boshlanmagan.", log_open: "Faylni ochish", copy_fail: "Nusxalab bo‘lmadi",
+});
+Object.assign(DICT.ru, {
+  busy_t: "Приложение сейчас занято", open_project: "Открыть проект",
+  E_BUSY_MODEL: "Сейчас загружается модель: «{m}». Дождитесь окончания или отмените в Настройки → Модели.",
+  E_BUSY_BENCH: "Сейчас идёт замер скорости (Настройки → Модели). Дождитесь окончания.",
+  E_BUSY_SRT: "Сейчас создаются субтитры для другого проекта. Дождитесь окончания.",
+  E_BUSY_PROJECT: "Сейчас идёт другой проект: «{p}». Дождитесь окончания или остановите его.",
+  log_empty: "Лога ещё нет — процесс не запускался.", log_open: "Открыть файл", copy_fail: "Не удалось скопировать",
+});
+Object.assign(DICT.en, {
+  busy_t: "The app is busy", open_project: "Open project",
+  E_BUSY_MODEL: "A model is downloading: “{m}”. Wait for it to finish or cancel it in Settings → Models.",
+  E_BUSY_BENCH: "A speed test is running (Settings → Models). Please wait.",
+  E_BUSY_SRT: "Subtitles are being made for another project. Please wait.",
+  E_BUSY_PROJECT: "Another project is running: “{p}”. Wait for it to finish or stop it.",
+  log_empty: "No log yet — the process hasn’t started.", log_open: "Open file", copy_fail: "Couldn’t copy",
+});
