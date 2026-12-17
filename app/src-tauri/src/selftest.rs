@@ -47,10 +47,11 @@ pub fn run(out: &Path) -> i32 {
         }
     }
     let res = resources_dir();
-    // Whisper VAD modeli
-    for (what, f) in [("silero VAD", res.join(crate::whisper::VAD_FILE))] {
+    // Whisper VAD modeli, Dvigatel ishchisi va tezlik o'lchash namunasi
+    for (what, f) in [("silero VAD", res.join(crate::whisper::VAD_FILE)), ("Dvigatel ishchisi", res.join("worker").join("dublix_worker.py")),
+                      ("tezlik namunasi", res.join("worker").join("bench.wav"))] {
         match std::fs::metadata(&f) {
-            Ok(m) if m.len() > 100_000 => log.push_str(&format!("OK   {what}: {} KB\n", m.len() / 1024)),
+            Ok(m) if m.len() > 1_000 => log.push_str(&format!("OK   {what}: {} KB\n", m.len() / 1024)),
             _ => {
                 ok = false;
                 log.push_str(&format!("FAIL {what}: {} yo'q\n", f.display()));

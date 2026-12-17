@@ -83,6 +83,21 @@ CREATE TABLE IF NOT EXISTS settings(
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS news(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  admin_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS support_msgs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  sender TEXT NOT NULL,            -- 'user' | 'admin'
+  text TEXT NOT NULL,
+  admin_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_user ON support_msgs(user_id, id);
 """
 
 
@@ -456,3 +471,81 @@ def broadcast_progress(bid, last_tg, sent, failed, done):
             (last_tg, sent, failed, "done" if done else "running", bid),
         )
         return c.execute("SELECT * FROM broadcasts WHERE id=?", (bid,)).fetchone()
+
+
+# ---------- yangiliklar (admin botda yozadi, ilovada ko'rinadi) ----------
+NEWS_MAX = 2000
+
+
+def add_news(text, admin_id):
+    with conn() as c:
+        return c.execute("INSERT INTO news(text, admin_id, created_at) VALUES(?,?,?)",
+                         (text[:NEWS_MAX], admin_id, now())).lastrowid
+
+
+def list_news(limit=30):
+    with conn() as c:
+        return c.execute("SELECT id, text, created_at FROM news ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+def delete_news(nid):
+    with conn() as c:
+        return c.execute("DELETE FROM news WHERE id=?", (nid,)).rowcount
+
+
+# ---------- support (ilovadan xabar -> admin javobi -> ilovaga) ----------
+SUPPORT_MAX = 2000
+
+
+def add_support(user_id, sender, text, admin_id=None):
+    with conn() as c:
+        return c.execute("INSERT INTO support_msgs(user_id, sender, text, admin_id, created_at) VALUES(?,?,?,?,?)",
+                         (user_id, sender, text[:SUPPORT_MAX], admin_id, now())).lastrowid
+
+
+def support_thread(user_id, limit=100):
+    with conn() as c:
+        rows = c.execute("SELECT id, sender, text, created_at FROM support_msgs WHERE user_id=? ORDER BY id DESC LIMIT ?",
+                         (user_id, limit)).fetchall()
+    return list(reversed(rows))
+
+
+def support_recent_count(user_id, window=3600):
+    """Oxirgi soatda foydalanuvchi yuborgan xabarlar soni (spamdan himoya)."""
+    with conn() as c:
+        return c.execute("SELECT COUNT(*) n FROM support_msgs WHERE user_id=? AND sender='user' AND created_at>?",
+                         (user_id, now() - window)).fetchone()["n"]
+
+
+def get_user(user_id):
+    with conn() as c:
+        return c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+
+
+# ---------- kunlik tozalash (bepul tarifdagi joy uzoq yetsin) ----------
+CLEAN_EVERY = 86400
+SESSION_TTL = 90 * 86400
+SUPPORT_TTL = 365 * 86400
+
+
+def daily_cleanup(force=False):
+    """Kuniga bir marta: eski sessiyalar, eskirgan login urinishlari, bir yildan eski support xabarlari.
+    Oyiga bir marta baza ixchamlanadi (VACUUM). Chek rasmlari serverda saqlanmaydi (faqat Telegram file_id)."""
+    last = get_setting("last_cleanup")
+    if not force and last and last.isdigit() and now() - int(last) < CLEAN_EVERY:
+        return False
+    set_setting("last_cleanup", now())
+    with conn() as c:
+        c.execute("DELETE FROM sessions WHERE last_seen<?", (now() - SESSION_TTL,))
+        c.execute("DELETE FROM login_attempts WHERE ts<?", (now() - 86400,))
+        c.execute("DELETE FROM support_msgs WHERE created_at<?", (now() - SUPPORT_TTL,))
+        c.execute("DELETE FROM broadcasts WHERE status='done' AND created_at<?", (now() - 30 * 86400,))
+    vac = get_setting("last_vacuum")
+    if force or not vac or not vac.isdigit() or now() - int(vac) > 30 * 86400:
+        set_setting("last_vacuum", now())
+        c2 = sqlite3.connect(config.DB_PATH, timeout=15, isolation_level=None)
+        try:
+            c2.execute("VACUUM")
+        finally:
+            c2.close()
+    return True

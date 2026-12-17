@@ -76,11 +76,67 @@ def _sub(user):
 
 
 def _pump():
-    """Xabar tarqatish navbatidan bir qismini yuborish (bot faol bo'lmasa ham davom etsin)."""
+    """Xabar tarqatish navbatidan bir qismini yuborish (bot faol bo'lmasa ham davom etsin) + kunlik tozalash."""
     try:
         bot.pump()
     except Exception as e:
         print("pump xatosi:", bot_module.redact(repr(e)))
+    try:
+        db.daily_cleanup()
+    except Exception as e:
+        print("tozalash xatosi:", repr(e))
+
+
+def _auth_user():
+    """Ilova so'rovining egasi (token + shu kompyuter). Bo'lmasa None."""
+    user = db.user_by_token(_bearer(), request.headers.get("X-Device-Id", ""))
+    if not user or user["banned"]:
+        return None
+    return user
+
+
+@app.get("/api/plans")
+def plans():
+    """Ilovadagi tariflar: narxlar botdagi admin paneldan o'zgartiriladi, ilova shu yerdan o'qiydi."""
+    out = []
+    for k, p in config.PLANS.items():
+        out.append({"id": k, "days": p["days"], "price": db.plan_price(k),
+                    "title": {"uz": p["title"]["uz"], "ru": p["title"].get("ru", p["title"]["uz"])}})
+    return jsonify(plans=out, currency="UZS", bot_url=config.BOT_URL, support=db.support_contact())
+
+
+@app.get("/api/news")
+def news():
+    rows = db.list_news(30)
+    return jsonify(news=[{"id": r["id"], "text": r["text"], "created_at": r["created_at"]} for r in rows])
+
+
+@app.get("/api/support")
+def support_get():
+    user = _auth_user()
+    if not user:
+        return jsonify(ok=False, error="invalid_token"), 401
+    rows = db.support_thread(user["id"])
+    return jsonify(ok=True, messages=[dict(id=r["id"], sender=r["sender"], text=r["text"], created_at=r["created_at"]) for r in rows])
+
+
+@app.post("/api/support")
+def support_post():
+    user = _auth_user()
+    if not user:
+        return jsonify(ok=False, error="invalid_token"), 401
+    j = request.get_json(silent=True) or {}
+    text = str(j.get("text", "")).strip()
+    if not (1 <= len(text) <= db.SUPPORT_MAX):
+        return jsonify(ok=False, error="bad_text"), 400
+    if db.support_recent_count(user["id"]) >= 20:
+        return jsonify(ok=False, error="too_many_messages"), 429
+    mid = db.add_support(user["id"], "user", text)
+    try:
+        bot.support_to_admins(user, mid, text)
+    except Exception as e:
+        print("support xabari:", bot_module.redact(repr(e)))
+    return jsonify(ok=True, id=mid)
 
 
 @app.post("/api/check")
