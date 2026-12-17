@@ -127,7 +127,32 @@ Eslatma: bu sessiyadagi Replicate ulanish tokeni ishlamaydi (401) — narxlarni 
 - Rust: `cd app/src-tauri && cargo test --lib` (32 test). Server: `cd server && python -m pytest -q tests` (12 test).
 - E2E (soxta Replicate bilan): `app/src-tauri/examples/e2e.rs` (MODE=auto|manual|pro).
 
-## Keyingi ish: taqdimot videosi
-Maqsad: Dublix'ni ko'rsatadigan demo/reklama video (GitHub README, Telegram kanal uchun) — "oldin/keyin" dublyaj namunasi,
-ilova interfeysi, 3 rejim. Ilova ekran rasmlari kerak bo'lsa: `app/ui` ni soxta `window.__TAURI__` bilan brauzerda ochib
-Playwright bilan suratga olish mumkin (avval shunday qilingan).
+## Keyingi ish: taqdimot / reklama videolari (yangi chatda)
+Holat: eng so'nggi reliz **v0.4.2** (2026-12-17). Eski video (2026-12-04, v0.2.5) eskirgan: unda Avtomatik/Qo'lda/PRO
+rejimlari va bulut (Replicate) bor edi — endi yo'q.
+
+Hozirgi ilovada videoda ko'rsatiladiganlar:
+- Bitta rejim «Oddiy dublyaj»: fayl yoki link → til → gapiruvchilarni ajratish → ovoz modeli → tarjimani o'zi
+  (prompt → ChatGPT / Gemini / DeepSeek / Claude) → qolgani avtomatik (SRT, vokal/fon, TTS, vaqtga moslash, yig'ish).
+- Hammasi foydalanuvchi kompyuterida, API kalit kerak emas. Shovqinli videoda ham aniq SRT (avval vokal ajratiladi).
+- Ovozlar: Onlayn ovozlar (70+ til), Klonlovchi ovoz (asl ovozni klonlaydi, 23 til + o'zbekcha), Tez ovozlar
+  (Markaziy Osiyo / Yevropa, internetsiz), Ovozni o'tkazish (STS). Har bir ovozni ▶ eshitib ko'rish.
+- Sozlamalar → Modellar: yuklab olish, RAM, CPU/GPU tezligi, «Tezlikni o'lchash». UI'da model NOMLARI yo'q (ataylab).
+- «SRT olish», Yangiliklar, Tariflar (botdan), Yordam (javob ilovada).
+- Tillar: o'zbek, qozoq, qirg'iz, tojik, rus, ingliz va b.
+
+Qanday yasaladi (oldingi safar shunday qilingan):
+- Ilova UI'si (`app/ui`) brauzerda soxta `window.__TAURI__` (mock.js) bilan ochiladi va Playwright bilan suratga/videoga
+  olinadi; demo akkaunt, shaxsiy ma'lumot ko'rinmaydi. UI bundle: `node -e 'require("esbuild").build({entryPoints:["ui/app.js"],
+  outfile:"dist/app.js",bundle:true,format:"iife"})'` (app papkasida), keyin dist/index_test.html ga mock.js qo'shiladi.
+  Mock buyruqlari: app_info, list_langs (chatterbox/silero/kokoro bayroqlari), models_status, list_projects, get_project,
+  list_voices, preview_voice, read_log, list_news, list_plans, support_thread, auth_status, running_project.
+- Diktor: ElevenLabs MCP, ovoz «Akmal» voice_id xYNr7ASOv9x4zO9QtMy8, model eleven_v4; musiqa eleven_music_v2_5,
+  SFX eleven_text_to_sound_v2, rasm gpt-image-2.5-sunburst. Oldingi flow: yd0CPxKaaH6CUJqQehnS. Rasmdagi o'zbekcha
+  matn PIL bilan ustidan chiziladi (generatsiya emas).
+- Ammor'ning Mac'i remote-devices orqali (ulangan papkalar: ~/DubCatStudio, ~/Projects/dublix; Documents ruxsat bilan).
+  Oldingi natijalar Documents'da: Dublix_shorts.mp4 (9:16), Dublix_long.mp4 (16:9), Dublix_subtitr.srt, muqovalar.
+- Uslub: oq-qora, toza, zamonaviy (sayt kabi), o'zbekcha subtitr, Reels/Shorts uchun ≤3 daqiqa.
+  Oxirida: kompyuteri yo'qlarga «o'zimiz dublyaj qilib beramiz», bot @dublix_uz_bot, sayt dublix.vercel.app.
+  Narx: ilovaga obuna kuniga 10 000 so'm (24 soat cheksiz) — videoda aytish/aytmasligini Ammor'dan so'rang.
+- Saytga: website/index.html dagi `const YOUTUBE = ""` ga YouTube ID qo'yiladi.

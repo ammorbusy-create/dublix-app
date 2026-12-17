@@ -62,6 +62,10 @@ pub const SILERO_URL: &str = "https://models.silero.ai/models/tts/ru/v5_cis_base
 pub const KOKORO_URL: &str = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0";
 pub const KOKORO_FILES: &[(&str, u64)] = &[("kokoro-v1.0.int8.onnx", 80_000_000), ("voices-v1.0.bin", 25_000_000)];
 pub const UZ_FILES: &[(&str, u64)] = &[("t3_uz.safetensors", 1_000_000_000), ("uz_tokenizer.json", 30_000)];
+/// O'zbekcha model uchun rasmiy Chatterbox'ning o'zgarmagan qismlari (ovoz enkoderi, vokoder, standart ovoz) —
+/// ilova o'zi yuklaydi (MB ko'rinadi, uzilsa davom etadi, qotib qolmaydi).
+pub const CB_BASE_URL: &str = "https://huggingface.co/ResembleAI/chatterbox/resolve/main";
+pub const UZ_BASE_FILES: &[(&str, u64)] = &[("ve.safetensors", 5_000_000), ("conds.pt", 50_000), ("s3gen.safetensors", 1_000_000_000)];
 
 /// Model fayllari papkasi (Silero, Kokoro, o'zbekcha Chatterbox)
 pub fn model_dir(models_dir: &Path, id: &str) -> PathBuf {
@@ -88,7 +92,8 @@ pub fn installed(models_dir: &Path, id: &str) -> bool {
         "edge" => true,
         "engine" => marker(models_dir, "engine").exists() && worker::python(&engine_dir(models_dir)).exists(),
         "chatterbox-multi" | "chatterbox-vc" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
-        "chatterbox-uz" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), UZ_FILES),
+        "chatterbox-uz" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), UZ_FILES)
+            && files_ok(&model_dir(models_dir, id), UZ_BASE_FILES),
         "silero" => installed(models_dir, "engine") && std::fs::metadata(silero_path(models_dir)).map(|m| m.len() > 80_000_000).unwrap_or(false),
         "kokoro" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), KOKORO_FILES),
         _ => false,
@@ -161,9 +166,13 @@ pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<At
                 install_engine(models_dir, cancel.clone(), p.clone()).await?;
             }
             let w = worker::Worker::new(engine_dir(models_dir), res_dir.join("worker").join("dublix_worker.py"));
-            p("fetch", 0, 0);
+            // yuklanayotgan hajm (baytlarda) — interfeysda "N / M MB" ko'rinadi
+            let total = info(id).map(|m| m.size_mb as u64 * 1_048_576).unwrap_or(1);
+            p("fetch", 0, total);
             let pp = p.clone();
-            let r = w.call(json!({"cmd": "fetch", "model": id}), Some(cancel), move |x, _| pp("fetch", (x * 1000.0) as u64, 1000)).await;
+            let r = w
+                .call(json!({"cmd": "fetch", "model": id, "expected_bytes": total}), Some(cancel), move |x, _| pp("fetch", (x as f64 * total as f64) as u64, total))
+                .await;
             w.stop().await;
             r?;
             std::fs::create_dir_all(marker(models_dir, id).parent().unwrap())?;
@@ -208,11 +217,14 @@ pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<At
                 let pp = p.clone();
                 dl::download(&format!("{MODELS_RELEASE}/{f}"), &dir.join(f), *min, cancel.clone(), move |a, b| pp("download", a, b)).await?;
             }
-            // ovoz enkoderi va vokoder — rasmiy ResembleAI/chatterbox (worker yuklaydi)
+            for (f, min) in UZ_BASE_FILES {
+                let pp = p.clone();
+                dl::download(&format!("{CB_BASE_URL}/{f}"), &dir.join(f), *min, cancel.clone(), move |a, b| pp("download", a, b)).await?;
+            }
+            // tekshiruv: model Dvigatelda ochiladimi (internet kerak emas — hamma fayl joyida)
             let w = worker::Worker::new(engine_dir(models_dir), res_dir.join("worker").join("dublix_worker.py"));
-            p("fetch", 0, 0);
-            let pp = p.clone();
-            let r = w.call(json!({"cmd": "fetch", "model": id, "model_dir": dir}), Some(cancel), move |x, _| pp("fetch", (x * 1000.0) as u64, 1000)).await;
+            p("check", 0, 0);
+            let r = w.call(json!({"cmd": "fetch", "model": id, "model_dir": dir, "expected_bytes": 1}), Some(cancel), |_, _| {}).await;
             w.stop().await;
             r?;
             std::fs::create_dir_all(marker(models_dir, id).parent().unwrap())?;

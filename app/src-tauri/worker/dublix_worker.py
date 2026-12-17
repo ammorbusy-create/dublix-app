@@ -163,7 +163,9 @@ def cb_uz(model_dir):
         from chatterbox.models.tokenizers import EnTokenizer
         from chatterbox.models.voice_encoder import VoiceEncoder
         from chatterbox.tts import ChatterboxTTS, Conditionals
-        base = {f: hf_hub_download("ResembleAI/chatterbox", f) for f in UZ_BASE}
+        # ilova bu fayllarni o'zi model papkasiga yuklaydi; yo'q bo'lsa (eski o'rnatish) — Hugging Face keshidan
+        base = {f: (os.path.join(model_dir, f) if os.path.exists(os.path.join(model_dir, f)) else hf_hub_download("ResembleAI/chatterbox", f))
+                for f in UZ_BASE}
         dev = "cuda" if device() == "cuda" else "cpu"
         ve = VoiceEncoder()
         ve.load_state_dict(load_file(base["ve.safetensors"]))
@@ -332,9 +334,39 @@ def tts_edge(req, rid):
 
 
 # ------------------------------------------------------------------ modellarni oldindan yuklash
+def _dir_size(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
 def fetch(req, rid):
+    """Modelni yuklab, xotiraga ochib tekshiradi. Yuklanish: Hugging Face keshi hajmi o'sishi bo'yicha progress (baytlarda)."""
+    import threading
     model = req["model"]
-    send({"id": rid, "progress": 0.05, "msg": "boshlandi"})
+    hub = os.path.join(os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface")), "hub")
+    expected = max(1, int(req.get("expected_bytes") or 1))
+    start = _dir_size(hub)
+    stop = threading.Event()
+
+    def watch():
+        while not stop.wait(2.0):
+            grown = max(0, _dir_size(hub) - start)
+            send({"id": rid, "progress": min(0.99, grown / expected), "msg": str(grown)})
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    try:
+        return _fetch(req, model)
+    finally:
+        stop.set()
+
+
+def _fetch(req, model):
     if model == "chatterbox-multi":
         cb_multi()
     elif model == "chatterbox-vc":
