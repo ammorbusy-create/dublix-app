@@ -32,18 +32,21 @@ jobs:
           curl -sfL -o f16.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin
           wcpp/build/bin/whisper-quantize f16.bin out/ggml-large-v3-q8_0.bin q8_0 | tail -4
           rm f16.bin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: O'zbekcha ovoz modeli (birlashtirish)
         run: |
           set -e
-          python3 -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch
-          python3 -m pip install -q safetensors
+          python -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install -q safetensors numpy
           mkdir -p dl
           H=https://huggingface.co
           curl -sfL -o dl/t3_cfg.safetensors $H/ResembleAI/chatterbox/resolve/main/t3_cfg.safetensors
           curl -sfL -o dl/adapter_model.safetensors $H/UAzimov/Uzbek-tts-chatterbox/resolve/main/adapter_model.safetensors
           curl -sfL -o dl/adapter_config.json $H/UAzimov/Uzbek-tts-chatterbox/resolve/main/adapter_config.json
           curl -sfL -o out/uz_tokenizer.json $H/UAzimov/Uzbek-tts-chatterbox/resolve/main/checkpoints/ckpt-20000-reconstructed/tokenizer.json
-          python3 -I scripts/models/merge_uz.py dl out
+          python -I scripts/models/merge_uz.py dl out
           rm -rf dl
       - name: Litsenziyalar va nazorat summalari
         run: |
