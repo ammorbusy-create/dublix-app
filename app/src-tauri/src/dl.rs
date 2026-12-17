@@ -13,7 +13,11 @@ pub async fn download(url: &str, dest: &Path, min_bytes: u64, cancel: Arc<Atomic
         tokio::fs::create_dir_all(d).await?;
     }
     let part = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("bin")));
-    let http = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).build()?;
+    // read_timeout: aloqa uzilmasdan "qotib" qolsa (60 s ma'lumot kelmasa) — xato va qayta urinish, abadiy kutilmaydi
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()?;
     let mut tries = 0;
     loop {
         let have = tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
@@ -60,6 +64,7 @@ pub async fn download(url: &str, dest: &Path, min_bytes: u64, cancel: Arc<Atomic
         match res {
             Ok(()) => break,
             Err(e) if e.to_string() == "CANCELED" => return Err(e),
+            Err(_) if cancel.load(Ordering::Relaxed) => bail!("CANCELED"),
             Err(e) if tries < 6 => {
                 tries += 1;
                 tokio::time::sleep(std::time::Duration::from_secs(2 * tries)).await;

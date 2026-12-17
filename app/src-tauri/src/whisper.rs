@@ -79,7 +79,10 @@ pub async fn download_model(models_dir: &Path, id: &str, cancel: Arc<AtomicBool>
     std::fs::create_dir_all(models_dir)?;
     let part = models_dir.join(format!("{}.part", v.file));
     let url = crate::net::base(if v.id == "whisper" { "whisper_model" } else { v.id }, v.url);
-    let http = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).build()?;
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(60))
+        .build()?;
     let mut tries = 0;
     loop {
         let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
@@ -122,6 +125,7 @@ pub async fn download_model(models_dir: &Path, id: &str, cancel: Arc<AtomicBool>
         match res {
             Ok(()) => break,
             Err(e) if e.to_string() == "CANCELED" => return Err(e),
+            Err(_) if cancel.load(Ordering::Relaxed) => bail!("CANCELED"),
             Err(e) if tries < 5 => {
                 tries += 1;
                 tokio::time::sleep(std::time::Duration::from_secs(3 * tries)).await;
