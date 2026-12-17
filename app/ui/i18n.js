@@ -419,3 +419,85 @@ Object.assign(DICT.en, {
   E_TOO_MANY_MESSAGES: "Too many messages. Try again a bit later", E_BAD_TEXT: "The message is empty or too long",
   E_CLONE_NO_PREVIEW: "The clone is made during dubbing from the speaker’s own voice", E_BAD_MODEL: "Unknown model",
 });
+
+// ---- v0.4: modellar nomsiz (faqat vazifa, sifat, RAM, tezlik) + SRT'ning 3 varianti
+Object.assign(DICT.uz, {
+  mname_whisper: "Nutqni matnga · Yengil", mdesc_whisper: "Videodagi nutqni so‘z vaqtlari bilan yozadi (90+ til). Kuchsiz kompyuter uchun. Kamida bitta variant kerak.",
+  "mname_whisper-q8": "Nutqni matnga · O‘rta", "mdesc_whisper-q8": "Aniqroq, ayniqsa shovqinli videoda. 8 GB+ RAM’li kompyuterlar uchun tavsiya.",
+  "mname_whisper-f16": "Nutqni matnga · Maksimal", "mdesc_whisper-f16": "Eng aniq variant. 16 GB RAM yoki GPU’li kuchli kompyuter uchun. O‘rnatilganlarning eng kuchlisi avtomatik ishlatiladi.",
+  mname_edge: "Onlayn ovozlar", mdesc_edge: "Tayyor ovozlar: o‘zbek, rus, ingliz va 70+ til. Bepul va tez, lekin internet kerak.",
+  mname_engine: "Dvigatel", mdesc_engine: "Kompyuterdagi ovoz modellari (klon, STS) uchun kerak. Kompyuteringizga mos versiya o‘rnatiladi: {dev}.",
+  "mname_chatterbox-multi": "Klonlovchi ovoz · 23 til",
+  "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun: Onlayn ovozlar + Ovozni o‘tkazish.",
+  "mname_chatterbox-vc": "Ovozni o‘tkazish (STS)", "mdesc_chatterbox-vc": "Tayyor ovozni gapiruvchining asl ovoziga o‘tkazadi. Istalgan til, vaqt saqlanadi.",
+  m_ram: "RAM ~{n} GB", m_cpu_gpu: "1 soat audio: CPU ≈ {c} · GPU ≈ {g}", step_torch: "Dvigatel o‘rnatilmoqda",
+  tts_edge: "Onlayn ovozlar — tez, bepul, internet kerak", tts_chatterbox: "Klonlovchi ovoz — kompyuterda, asl ovozni klonlaydi",
+  tts_cb_nolang: "Bu ovoz modeli bu tilni bilmaydi", vc_cb: "Ovozni o‘tkazish — har bir gapiruvchining asl ovoziga",
+  vc_hint: "Tayyor ovoz (onlayn yoki o‘zingiz yuklagan) har bir gapiruvchining videodagi asl ovoziga o‘tkaziladi. Vaqt saqlanadi.",
+  E_EDGE_OFFLINE: "Onlayn ovozlar serveriga ulanib bo‘lmadi. Internetni tekshiring", E_EDGE_HTTP: "Onlayn ovozlar serveri rad etdi. Kompyuter soatini tekshiring yoki birozdan keyin urinib ko‘ring",
+  E_EDGE_NO_AUDIO: "Onlayn ovozlar serveri ovoz qaytarmadi", E_WHISPER_MODEL_MISSING: "SRT modeli yuklanmagan",
+  stt_local: "Kompyuterda, bepul", whisper_t: "SRT modeli", st_model: "SRT modeli yuklanmoqda",
+});
+Object.assign(DICT.ru, {
+  mname_whisper: "Речь в текст · Лёгкая", mdesc_whisper: "Записывает речь из видео с таймингом слов (90+ языков). Для слабых компьютеров. Нужен хотя бы один вариант.",
+  "mname_whisper-q8": "Речь в текст · Средняя", "mdesc_whisper-q8": "Точнее, особенно в шумных видео. Рекомендуется для компьютеров с 8 ГБ+ RAM.",
+  "mname_whisper-f16": "Речь в текст · Максимальная", "mdesc_whisper-f16": "Самый точный вариант. Для мощных компьютеров с 16 ГБ RAM или GPU. Автоматически используется самый мощный из установленных.",
+  mname_edge: "Онлайн-голоса", mdesc_edge: "Готовые голоса: узбекский, русский, английский и 70+ языков. Бесплатно и быстро, нужен интернет.",
+  mname_engine: "Движок", mdesc_engine: "Нужен для голосовых моделей на компьютере (клон, STS). Устанавливается версия для вашего компьютера: {dev}.",
+  "mname_chatterbox-multi": "Клонирующий голос · 23 языка",
+  "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского: Онлайн-голоса + Перенос голоса.",
+  "mname_chatterbox-vc": "Перенос голоса (STS)", "mdesc_chatterbox-vc": "Переводит готовый голос в оригинальный голос говорящего. Любой язык, тайминг сохраняется.",
+  m_ram: "RAM ~{n} ГБ", m_cpu_gpu: "1 час аудио: CPU ≈ {c} · GPU ≈ {g}", step_torch: "Установка Движка",
+  tts_edge: "Онлайн-голоса — быстро, бесплатно, нужен интернет", tts_chatterbox: "Клонирующий голос — на компьютере, клонирует оригинал",
+  tts_cb_nolang: "Эта голосовая модель не знает этот язык", vc_cb: "Перенос голоса — в оригинальный голос каждого говорящего",
+  vc_hint: "Готовый голос (онлайн или загруженный вами) переводится в оригинальный голос каждого говорящего из видео. Тайминг сохраняется.",
+  E_EDGE_OFFLINE: "Не удалось подключиться к серверу онлайн-голосов. Проверьте интернет", E_EDGE_HTTP: "Сервер онлайн-голосов отказал. Проверьте часы компьютера или попробуйте позже",
+  E_EDGE_NO_AUDIO: "Сервер онлайн-голосов не вернул звук", E_WHISPER_MODEL_MISSING: "Модель SRT не загружена",
+  stt_local: "На компьютере, бесплатно", whisper_t: "Модель SRT", st_model: "Загрузка модели SRT",
+});
+Object.assign(DICT.en, {
+  mname_whisper: "Speech to text · Light", mdesc_whisper: "Writes down the speech in the video with word timings (90+ languages). For weaker computers. At least one variant is needed.",
+  "mname_whisper-q8": "Speech to text · Medium", "mdesc_whisper-q8": "More accurate, especially in noisy videos. Recommended for computers with 8 GB+ RAM.",
+  "mname_whisper-f16": "Speech to text · Maximum", "mdesc_whisper-f16": "The most accurate variant. For strong computers with 16 GB RAM or a GPU. The strongest installed variant is used automatically.",
+  mname_edge: "Online voices", mdesc_edge: "Ready voices: Uzbek, Russian, English and 70+ languages. Free and fast, needs internet.",
+  mname_engine: "Engine", mdesc_engine: "Needed for the voice models on your computer (clone, STS). The build for your computer is installed: {dev}.",
+  "mname_chatterbox-multi": "Cloning voice · 23 languages",
+  "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek: Online voices + Voice conversion.",
+  "mname_chatterbox-vc": "Voice conversion (STS)", "mdesc_chatterbox-vc": "Converts a ready voice into the speaker’s original voice. Any language, timing kept.",
+  m_ram: "RAM ~{n} GB", m_cpu_gpu: "1 h of audio: CPU ≈ {c} · GPU ≈ {g}", step_torch: "Installing the Engine",
+  tts_edge: "Online voices — fast, free, needs internet", tts_chatterbox: "Cloning voice — on your computer, clones the original",
+  tts_cb_nolang: "This voice model doesn’t know this language", vc_cb: "Voice conversion — into each speaker’s original voice",
+  vc_hint: "The ready voice (online or your upload) is converted into each speaker’s original voice from the video. Timing is kept.",
+  E_EDGE_OFFLINE: "Couldn’t reach the online voices server. Check your internet", E_EDGE_HTTP: "The online voices server refused. Check your computer clock or try again later",
+  E_EDGE_NO_AUDIO: "The online voices server returned no audio", E_WHISPER_MODEL_MISSING: "The SRT model is not downloaded",
+  stt_local: "On your computer, free", whisper_t: "SRT model", st_model: "Downloading the SRT model",
+});
+
+// ---- v0.4: yangi ovoz modellari (nomsiz)
+Object.assign(DICT.uz, {
+  "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun — «Klonlovchi ovoz · O‘zbekcha».",
+  "mname_chatterbox-uz": "Klonlovchi ovoz · O‘zbekcha", "mdesc_chatterbox-uz": "O‘zbekcha gapiradi va asl ovozni klonlaydi. 111 soat o‘zbekcha nutqda o‘qitilgan. Raqamlarni o‘zi so‘z bilan o‘qiydi.",
+  mname_silero: "Tez ovozlar · Markaziy Osiyo", mdesc_silero: "Internetsiz, juda tez (kuchsiz kompyuterda ham). O‘zbek, qozoq, qirg‘iz, tojik, rus, ozarbayjon, ukrain, gruzin, arman. Har tilda 1–2 ta tayyor ovoz, klonsiz.",
+  mname_kokoro: "Tez ovozlar · Yevropa", mdesc_kokoro: "Internetsiz, tez va tabiiy: ingliz (AQSh, Britaniya), ispan, fransuz, hind, italyan, portugal. 40+ tayyor ovoz, klonsiz.",
+  tts_silero: "Tez ovozlar (Markaziy Osiyo) — kompyuterda, internetsiz", tts_kokoro: "Tez ovozlar (Yevropa) — kompyuterda, internetsiz",
+  tts_chatterbox: "Klonlovchi ovoz — kompyuterda, asl ovozni klonlaydi",
+  try_voice: "Eshitib ko‘rish:", E_SILERO_TEXT: "Matn bu ovoz tilining alifbosida emas (masalan, qozoq ovozi uchun kirill yozuvi kerak)",
+});
+Object.assign(DICT.ru, {
+  "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского — «Клонирующий голос · Узбекский».",
+  "mname_chatterbox-uz": "Клонирующий голос · Узбекский", "mdesc_chatterbox-uz": "Говорит по-узбекски и клонирует оригинальный голос. Обучен на 111 часах узбекской речи. Сам читает числа словами.",
+  mname_silero: "Быстрые голоса · Центральная Азия", mdesc_silero: "Без интернета, очень быстро (даже на слабом компьютере). Узбекский, казахский, киргизский, таджикский, русский, азербайджанский, украинский, грузинский, армянский. 1–2 готовых голоса на язык, без клона.",
+  mname_kokoro: "Быстрые голоса · Европа", mdesc_kokoro: "Без интернета, быстро и естественно: английский (США, Великобритания), испанский, французский, хинди, итальянский, португальский. 40+ готовых голосов, без клона.",
+  tts_silero: "Быстрые голоса (Центральная Азия) — на компьютере, без интернета", tts_kokoro: "Быстрые голоса (Европа) — на компьютере, без интернета",
+  tts_chatterbox: "Клонирующий голос — на компьютере, клонирует оригинал",
+  try_voice: "Прослушать:", E_SILERO_TEXT: "Текст не в алфавите языка этого голоса (например, для казахского голоса нужна кириллица)",
+});
+Object.assign(DICT.en, {
+  "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek — “Cloning voice · Uzbek”.",
+  "mname_chatterbox-uz": "Cloning voice · Uzbek", "mdesc_chatterbox-uz": "Speaks Uzbek and clones the original voice. Trained on 111 hours of Uzbek speech. Reads numbers as words.",
+  mname_silero: "Fast voices · Central Asia", mdesc_silero: "Offline and very fast (even on a weak computer). Uzbek, Kazakh, Kyrgyz, Tajik, Russian, Azerbaijani, Ukrainian, Georgian, Armenian. 1–2 ready voices per language, no cloning.",
+  mname_kokoro: "Fast voices · Europe", mdesc_kokoro: "Offline, fast and natural: English (US, UK), Spanish, French, Hindi, Italian, Portuguese. 40+ ready voices, no cloning.",
+  tts_silero: "Fast voices (Central Asia) — on your computer, offline", tts_kokoro: "Fast voices (Europe) — on your computer, offline",
+  tts_chatterbox: "Cloning voice — on your computer, clones the original",
+  try_voice: "Listen:", E_SILERO_TEXT: "The text is not in this voice’s alphabet (e.g. a Kazakh voice needs Cyrillic)",
+});

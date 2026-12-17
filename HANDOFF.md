@@ -21,7 +21,21 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
 
-## v0.3.0: to'liq lokal (eng so'nggi)
+## v0.4.0: toza ovozdan SRT, yangi ovozlar (eng so'nggi)
+- **SRT oldidan vokal ajratish** (`pipeline::clean_voice_for_stt`): butun audio 5 daqiqalik bo'laklarda (2 s ustma-ust,
+  silliq o'tish) MDX bilan ajratiladi → Whisper/diarizatsiya faqat vokalni eshitadi (balandlik −1 dBFS gacha ko'tariladi).
+  Fon `work/background_full.wav` ga yoziladi, partlar undan aniq kesib oladi (formula o'sha: fon = aralash − vokal).
+  Tarjima/TTS/kesish/50-50/joylash tegilmagan. 0 dB SNR sinovda eski usul vaqtlarni buzgan, yangisi toza videodek.
+- **SRT 3 varianti** (`whisper::VARIANTS`): whisper (q5) / whisper-q8 / whisper-f16; o'rnatilganlarning eng kuchlisi ishlatiladi;
+  talab "whisper" = istalgan variant. q8 rasmiy omborda yo'q → `models` branch workflow (`.github/workflows/models.yml`) yasaydi.
+- **Yangi TTS:** `chatterbox` + uz → `chatterbox-uz` (UAzimov LoRA, `scripts/models/merge_uz.py` bilan birlashtirilgan, models-v1 relizda);
+  `silero` (v5_cis_base_nostress, faqat MIT ovozlari, `engines::SILERO_VOICES`); `kokoro` (ONNX int8; kokoro-onnx paketi numpy>=2 talab
+  qilgani uchun inference worker ichiga ko'chirilgan; phonemizer-fork + espeakng-loader — GPL-3, foydalanuvchi venv'iga o'rnatiladi).
+- **UI'da model nomlari yo'q** — faqat vazifa, sifat, RAM, CPU/GPU tezligi. Mualliflar: `worker/THIRD_PARTY_LICENSES.txt`.
+- Modellar kartasida «Eshitib ko'rish» (til → ovoz → ▶); namuna `voices/` ga bir marta yoziladi.
+- Kutilmoqda: qozoq/qirg'iz/tojik Chatterbox (Tohirju/chatterbox-mtl-central-asian — gated, Ammor kirish so'raydi).
+
+## v0.3.0: to'liq lokal
 - **Bitta rejim — "Oddiy dublyaj"** (`mode: "simple"`). Tarjima doim qo'lda: prompt + ChatGPT/Gemini/DeepSeek/Claude havolalari.
   Loyiha maydonlari: `tts` = `edge` | `chatterbox` | `upload` (foydalanuvchi audio yuklaydi), `vc` = `none` | `chatterbox-vc`,
   `diarize` (bool), `speakers_n` (0 = avto), `voices` (speaker -> Edge ovoz nomi yoki Chatterbox `clone`/`default`).

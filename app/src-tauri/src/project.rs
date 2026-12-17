@@ -102,7 +102,7 @@ fn no_vc() -> String {
 impl Project {
     /// Eski (bulut) versiyada yaratilgan va endi davom ettirib bo'lmaydigan loyiha
     pub fn is_legacy(&self) -> bool {
-        self.stt != "local" || !["edge", "chatterbox", "upload"].contains(&self.tts.as_str())
+        self.stt != "local" || !["edge", "chatterbox", "silero", "kokoro", "upload"].contains(&self.tts.as_str())
     }
     /// Klon yoki STS uchun gapiruvchilarning toza ovozi kerakmi
     pub fn needs_reference(&self) -> bool {
