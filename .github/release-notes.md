@@ -1,3 +1,7 @@
+## 🛠 Tuzatishlar (v0.4.3)
+- **Model yuklash «0 / 0 MB» da turib qolgandek ko'rinardi** (o'zbekcha klon, 23 tilli klon, ovozni o'tkazish). Endi har doim haqiqiy MB ko'rinadi; o'zbekcha klonning asosiy fayllarini ilovaning o'zi yuklaydi — uzilsa davom etadi, qotib qolmaydi.
+- To'xtatib qayta «Yuklab olish» bosilsa, tayyor bo'lgan fayllar qaytadan yuklanmaydi.
+
 ## 🛠 Tuzatishlar (v0.4.2)
 - **«Boshqa loyiha ishlayapti» xatosi tuzatildi.** Link orqali yuklashda ilova osilib qolishi mumkin edi (yt-dlp ogohlantirishlari to'lib qolganda). Endi bunday bo'lmaydi, «To'xtatish» yuklash paytida ham ishlaydi.
 - Ilova band bo'lsa, endi **aniq nima band ekani** aytiladi (model yuklanmoqda, tezlik o'lchanmoqda yoki qaysi loyiha ishlayapti) va o'sha joyga o'tish tugmasi chiqadi.
