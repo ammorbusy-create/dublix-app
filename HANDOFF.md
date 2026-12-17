@@ -21,7 +21,15 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
 
-## v0.4.0: toza ovozdan SRT, yangi ovozlar (eng so'nggi)
+## v0.4.4 (eng so'nggi)
+- Qo'lda audio 3 turi (`Project.upload_split`, `upload_per_speaker()`): bitta / har gapiruvchiga alohida fayl
+  (`manual_audio_<speaker>.*`, matn `manual_info.by_speaker`, gapiruvchilar `translated_with_speakers` — translated.srt
+  belgini saqlamaydi, source_segs.json dan) / bitta + klon (vc). Kesish o'sha `cut_audio` + 50/50.
+- O'zbekcha Chatterbox (UAzimov) OLIB TASHLANDI (Ammor qarori); `cleanup_removed` eski fayllarni o'chiradi.
+  models-v1 relizidagi t3_uz fayllari endi ishlatilmaydi.
+- `media::exact_fps` (23.98 -> 24000/1001). ffmpeg/50-50 o'zgarmagan (Ammor: "ffmpeg yaxshi ishlayapti").
+
+## v0.4.0: toza ovozdan SRT, yangi ovozlar
 - **SRT oldidan vokal ajratish** (`pipeline::clean_voice_for_stt`): butun audio 5 daqiqalik bo'laklarda (2 s ustma-ust,
   silliq o'tish) MDX bilan ajratiladi → Whisper/diarizatsiya faqat vokalni eshitadi (balandlik −1 dBFS gacha ko'tariladi).
   Fon `work/background_full.wav` ga yoziladi, partlar undan aniq kesib oladi (formula o'sha: fon = aralash − vokal).
@@ -135,7 +143,7 @@ Hozirgi ilovada videoda ko'rsatiladiganlar:
 - Bitta rejim «Oddiy dublyaj»: fayl yoki link → til → gapiruvchilarni ajratish → ovoz modeli → tarjimani o'zi
   (prompt → ChatGPT / Gemini / DeepSeek / Claude) → qolgani avtomatik (SRT, vokal/fon, TTS, vaqtga moslash, yig'ish).
 - Hammasi foydalanuvchi kompyuterida, API kalit kerak emas. Shovqinli videoda ham aniq SRT (avval vokal ajratiladi).
-- Ovozlar: Onlayn ovozlar (70+ til), Klonlovchi ovoz (asl ovozni klonlaydi, 23 til + o'zbekcha), Tez ovozlar
+- Ovozlar: Onlayn ovozlar (70+ til), Klonlovchi ovoz (asl ovozni klonlaydi, 23 til), Tez ovozlar
   (Markaziy Osiyo / Yevropa, internetsiz), Ovozni o'tkazish (STS). Har bir ovozni ▶ eshitib ko'rish.
 - Sozlamalar → Modellar: yuklab olish, RAM, CPU/GPU tezligi, «Tezlikni o'lchash». UI'da model NOMLARI yo'q (ataylab).
 - «SRT olish», Yangiliklar, Tariflar (botdan), Yordam (javob ilovada).

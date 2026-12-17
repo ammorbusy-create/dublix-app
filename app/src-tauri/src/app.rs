@@ -165,6 +165,7 @@ pub fn app_info() -> Value {
 // ------------------------------------------------------------ modellar (Sozlamalar -> Modellar)
 #[tauri::command]
 pub fn models_status(st: State<'_, AppState>) -> Value {
+    localmodels::cleanup_removed(&models_dir(&st));
     let mut v = localmodels::status(&models_dir(&st));
     v["busy"] = json!(lock_running(&st).as_ref().map(|r| r.0.clone()));
     v
@@ -239,7 +240,7 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
     };
     // SRT: ishlatiladigan (o'rnatilganlarning eng kuchlisi) variant o'lchanadi
     let stt = crate::whisper::VARIANTS.iter().find(|v| crate::whisper::installed(md, v.id)).map(|v| v.id).unwrap_or("whisper");
-    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "silero", "kokoro", "chatterbox-multi", "chatterbox-uz", "chatterbox-vc"].to_vec();
+    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "silero", "kokoro", "chatterbox-multi", "chatterbox-vc"].to_vec();
     for id in ids {
         if cancel.load(Ordering::Relaxed) {
             anyhow::bail!("CANCELED");
@@ -381,7 +382,7 @@ pub fn get_project(st: State<'_, AppState>, id: String) -> R<Project> {
 #[allow(clippy::too_many_arguments)]
 pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String, source: String,
                       target_lang: String, keep_background: Option<bool>, tts: Option<String>, vc: Option<String>,
-                      diarize: Option<bool>, speakers_n: Option<u32>) -> R<Project> {
+                      diarize: Option<bool>, speakers_n: Option<u32>, upload_split: Option<bool>) -> R<Project> {
     let ub = user_base(&st)?;
     if langs::get(&target_lang).is_none() {
         return Err("BAD_LANG".into());
@@ -421,6 +422,7 @@ pub fn create_project(st: State<'_, AppState>, name: String, source_kind: String
         source_lang: None, duration_ms: 0, status: Status::Draft, stage: String::new(), progress: 0.0,
         error: None, parts: vec![], output: None, stt: "local".into(), translator: "manual".into(), tts,
         diarize: diarize.unwrap_or(false), speakers_n: speakers_n.unwrap_or(0).min(20), vc,
+        upload_split: upload_split.unwrap_or(false),
     };
     project::save(&ub, &p).map_err(e)?;
     Ok(p)
@@ -596,9 +598,23 @@ pub fn manual_info(st: State<'_, AppState>, id: String) -> R<Value> {
     let segs = pipeline::part_segments(&ub, &id, part).map_err(e)?;
     let mut out = json!({"kind": w.kind, "part": part, "count": segs.len(), "sample": sample, "tts": p.tts,
                          "prompt": manual::translation_prompt(&p.target_lang, &segs)});
-    let tr = pipeline::part_dir(&ub, &id, part).join("translated.srt");
-    if let Ok(t) = std::fs::read_to_string(&tr) {
-        out["tts_text"] = json!(manual::tts_text(&crate::srt::parse(&t)));
+    let d = pipeline::part_dir(&ub, &id, part);
+    if let Some(tsegs) = pipeline::translated_with_speakers(&d) {
+        out["tts_text"] = json!(manual::tts_text(&tsegs));
+        if p.upload_per_speaker() {
+            // har bir gapiruvchining shu partdagi to'liq matni + asl ovozidan namuna + yuklanganmi
+            let by: Vec<Value> = pipeline::part_speakers(&p, &tsegs)
+                .into_iter()
+                .map(|(sp, idxs)| {
+                    let segs: Vec<crate::srt::Seg> = idxs.iter().map(|&k| tsegs[k].clone()).collect();
+                    let s = p.speakers.iter().find(|x| x.id == sp);
+                    json!({"speaker": sp, "sample": s.and_then(|x| x.sample.clone()),
+                           "lines": idxs.len(), "text": manual::tts_text(&segs),
+                           "uploaded": pipeline::manual_audio_for(&d, Some(&sp)).is_some()})
+                })
+                .collect();
+            out["by_speaker"] = json!(by);
+        }
     }
     Ok(out)
 }
@@ -630,7 +646,8 @@ pub fn submit_translation(st: State<'_, AppState>, id: String, part: usize, text
 }
 
 #[tauri::command]
-pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: String) -> R<()> {
+/// Qo'lda audio. `speaker` berilsa — o'sha gapiruvchining alohida fayli. Qaytaradi: hamma kerakli fayllar tayyormi.
+pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: String, speaker: Option<String>) -> R<bool> {
     let ub = user_base(&st)?;
     let src = std::path::Path::new(&path);
     if !src.exists() {
@@ -638,12 +655,13 @@ pub fn submit_audio(st: State<'_, AppState>, id: String, part: usize, path: Stri
     }
     let ext = src.extension().and_then(|x| x.to_str()).unwrap_or("audio").to_lowercase();
     let d = pipeline::part_dir(&ub, &id, part);
-    if let Some(old) = pipeline::manual_audio(&d) {
+    if let Some(old) = pipeline::manual_audio_for(&d, speaker.as_deref()) {
         let _ = std::fs::remove_file(old);
     }
     let _ = std::fs::remove_file(d.join("clips.json"));
-    std::fs::copy(src, d.join(format!("manual_audio.{ext}"))).map_err(e)?;
-    Ok(())
+    std::fs::copy(src, d.join(format!("{}.{ext}", pipeline::manual_audio_stem(speaker.as_deref())))).map_err(e)?;
+    let p = project::load(&ub, &id).map_err(e)?;
+    Ok(pipeline::manual_audio_ready(&p, &d))
 }
 
 // ------------------------------------------------------------ gapiruvchilarga ovoz
@@ -760,7 +778,7 @@ mod tests {
 
     #[test]
     fn busy_says_what_is_running() {
-        assert_eq!(busy_code("__model__:chatterbox-uz"), "BUSY:model:chatterbox-uz");
+        assert_eq!(busy_code("__model__:chatterbox-vc"), "BUSY:model:chatterbox-vc");
         assert_eq!(busy_code("__bench__"), "BUSY:bench");
         assert_eq!(busy_code("__srt__:p1"), "BUSY:srt:p1");
         assert_eq!(busy_code("p7"), "BUSY:project:p7");

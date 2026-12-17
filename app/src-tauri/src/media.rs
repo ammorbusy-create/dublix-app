@@ -155,21 +155,34 @@ pub async fn tempo_wav(input: &Path, out: &Path, tempo: f64) -> Result<()> {
     ffmpeg(&["-i", p(input), "-af", &atempo_chain(tempo), "-c:a", "pcm_f32le", p(out)]).await
 }
 
+/// ffmpeg ko'rsatgan yaxlitlangan kadr tezligi (23.98, 29.97 ...) -> aniq standart qiymat ("24000/1001", raqam).
+/// Yaxlitlangan qiymat bilan qayta kodlansa vaqti-vaqti bilan kadr takrorlanadi yoki tushib qoladi.
+pub fn exact_fps(fps: f64) -> (String, f64) {
+    const STD: &[(&str, f64)] = &[("24000/1001", 24000.0 / 1001.0), ("24", 24.0), ("25", 25.0), ("30000/1001", 30000.0 / 1001.0),
+                                  ("30", 30.0), ("50", 50.0), ("60000/1001", 60000.0 / 1001.0), ("60", 60.0)];
+    STD.iter()
+        .find(|(_, v)| (v - fps).abs() < 0.02)
+        .map(|(s, v)| (s.to_string(), *v))
+        .unwrap_or_else(|| (format!("{fps:.3}"), (fps * 1000.0).round() / 1000.0))
+}
+
 /// Videoning [start, start+src_len) qismini tezlik bilan `frames` kadrga keltiradi (ovozsiz).
 pub async fn video_piece(input: &Path, out: &Path, start_ms: i64, src_len_ms: i64, out_ms: i64, fps: f64, frames: u64) -> Result<()> {
     let k = out_ms as f64 / src_len_ms.max(1) as f64;
+    let (rate, _) = exact_fps(fps);
     let vf = format!(
-        "setpts=(PTS-STARTPTS)*{k:.6},fps={fps:.3},tpad=stop_mode=clone:stop_duration=2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
+        "setpts=(PTS-STARTPTS)*{k:.6},fps={rate},tpad=stop_mode=clone:stop_duration=2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
     );
     let fr = frames.max(1).to_string();
     ffmpeg(&["-ss", &secs(start_ms), "-t", &secs(src_len_ms + 200), "-i", p(input), "-an", "-sn", "-dn",
-             "-vf", &vf, "-frames:v", &fr, "-r", &format!("{fps:.3}"),
+             "-vf", &vf, "-frames:v", &fr, "-r", &rate,
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-video_track_timescale", "90000", p(out)]).await
 }
 
 /// Faqat audio bo'lgan manba uchun: qora fon video.
 pub async fn black_piece(out: &Path, out_ms: i64, fps: f64, frames: u64) -> Result<()> {
-    let src = format!("color=c=black:s=1280x720:r={fps:.3}:d={}", secs(out_ms + 1000));
+    let (rate, _) = exact_fps(fps);
+    let src = format!("color=c=black:s=1280x720:r={rate}:d={}", secs(out_ms + 1000));
     ffmpeg(&["-f", "lavfi", "-i", &src, "-frames:v", &frames.max(1).to_string(), "-c:v", "libx264", "-preset", "veryfast",
              "-crf", "28", "-pix_fmt", "yuv420p", "-video_track_timescale", "90000", p(out)]).await
 }
@@ -284,6 +297,11 @@ mod tests {
         let p = parse_probe(s).unwrap();
         assert_eq!(p.duration_ms, 723_520);
         assert!((p.fps - 29.97).abs() < 1e-9);
+        assert_eq!(exact_fps(29.97).0, "30000/1001");
+        assert_eq!(exact_fps(23.98).0, "24000/1001");
+        assert_eq!(exact_fps(25.0).0, "25");
+        assert_eq!(exact_fps(59.94).0, "60000/1001");
+        assert_eq!(exact_fps(14.5).0, "14.500");
         assert_eq!((p.width, p.height), (1920, 1080));
         assert!(p.has_video && p.has_audio);
     }

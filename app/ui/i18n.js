@@ -476,7 +476,6 @@ Object.assign(DICT.en, {
 // ---- v0.4: yangi ovoz modellari (nomsiz)
 Object.assign(DICT.uz, {
   "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun — «Klonlovchi ovoz · O‘zbekcha».",
-  "mname_chatterbox-uz": "Klonlovchi ovoz · O‘zbekcha", "mdesc_chatterbox-uz": "O‘zbekcha gapiradi va asl ovozni klonlaydi. 111 soat o‘zbekcha nutqda o‘qitilgan. Raqamlarni o‘zi so‘z bilan o‘qiydi.",
   mname_silero: "Tez ovozlar · Markaziy Osiyo", mdesc_silero: "Internetsiz, juda tez (kuchsiz kompyuterda ham). O‘zbek, qozoq, qirg‘iz, tojik, rus, ozarbayjon, ukrain, gruzin, arman. Har tilda 1–2 ta tayyor ovoz, klonsiz.",
   mname_kokoro: "Tez ovozlar · Yevropa", mdesc_kokoro: "Internetsiz, tez va tabiiy: ingliz (AQSh, Britaniya), ispan, fransuz, hind, italyan, portugal. 40+ tayyor ovoz, klonsiz.",
   tts_silero: "Tez ovozlar (Markaziy Osiyo) — kompyuterda, internetsiz", tts_kokoro: "Tez ovozlar (Yevropa) — kompyuterda, internetsiz",
@@ -485,7 +484,6 @@ Object.assign(DICT.uz, {
 });
 Object.assign(DICT.ru, {
   "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского — «Клонирующий голос · Узбекский».",
-  "mname_chatterbox-uz": "Клонирующий голос · Узбекский", "mdesc_chatterbox-uz": "Говорит по-узбекски и клонирует оригинальный голос. Обучен на 111 часах узбекской речи. Сам читает числа словами.",
   mname_silero: "Быстрые голоса · Центральная Азия", mdesc_silero: "Без интернета, очень быстро (даже на слабом компьютере). Узбекский, казахский, киргизский, таджикский, русский, азербайджанский, украинский, грузинский, армянский. 1–2 готовых голоса на язык, без клона.",
   mname_kokoro: "Быстрые голоса · Европа", mdesc_kokoro: "Без интернета, быстро и естественно: английский (США, Великобритания), испанский, французский, хинди, итальянский, португальский. 40+ готовых голосов, без клона.",
   tts_silero: "Быстрые голоса (Центральная Азия) — на компьютере, без интернета", tts_kokoro: "Быстрые голоса (Европа) — на компьютере, без интернета",
@@ -494,7 +492,6 @@ Object.assign(DICT.ru, {
 });
 Object.assign(DICT.en, {
   "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek — “Cloning voice · Uzbek”.",
-  "mname_chatterbox-uz": "Cloning voice · Uzbek", "mdesc_chatterbox-uz": "Speaks Uzbek and clones the original voice. Trained on 111 hours of Uzbek speech. Reads numbers as words.",
   mname_silero: "Fast voices · Central Asia", mdesc_silero: "Offline and very fast (even on a weak computer). Uzbek, Kazakh, Kyrgyz, Tajik, Russian, Azerbaijani, Ukrainian, Georgian, Armenian. 1–2 ready voices per language, no cloning.",
   mname_kokoro: "Fast voices · Europe", mdesc_kokoro: "Offline, fast and natural: English (US, UK), Spanish, French, Hindi, Italian, Portuguese. 40+ ready voices, no cloning.",
   tts_silero: "Fast voices (Central Asia) — on your computer, offline", tts_kokoro: "Fast voices (Europe) — on your computer, offline",
@@ -526,4 +523,42 @@ Object.assign(DICT.en, {
   E_BUSY_SRT: "Subtitles are being made for another project. Please wait.",
   E_BUSY_PROJECT: "Another project is running: “{p}”. Wait for it to finish or stop it.",
   log_empty: "No log yet — the process hasn’t started.", log_open: "Open file", copy_fail: "Couldn’t copy",
+});
+
+// ---- v0.4.4: qo'lda audio 3 turi; o'zbekcha klon olib tashlandi
+Object.assign(DICT.uz, {
+  "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun: Onlayn yoki Tez ovozlar + Ovozni o‘tkazish.",
+  up_mode: "Audio qanday bo‘ladi", up_single: "Bitta ovoz — hamma gap bitta faylda", up_split: "Har gapiruvchiga alohida ovoz — har biriga alohida fayl",
+  up_clone: "Bitta ovoz + klon — ilova har bir gapiruvchining asl ovoziga o‘tkazadi",
+  up_single_d: "Butun matnni bitta ovozda yasab, bitta fayl tashlaysiz.",
+  up_split_d: "Har bir gapiruvchining matni va asl ovozidan namuna alohida beriladi. Har biriga o‘zingiz tanlagan ovozda yasab, alohida fayl tashlaysiz.",
+  up_clone_d: "Butun matnni bitta ovozda yasab, bitta fayl tashlaysiz. Ilova uni har bir gapiruvchining asl ovoziga klonlaydi.",
+  w_audio_split_t: "Har bir gapiruvchi uchun ovoz yuklang",
+  w_audio_split_d: "{n} ta gapiruvchi. Har birining matnini nusxalab, o‘zi uchun tanlagan ovozda yasang va shu yerga tashlang. Asl ovozni ▶ eshitib, mos ovoz tanlang.",
+  uploaded: "Yuklandi", not_uploaded: "Kutilmoqda", pick_audio: "Audio tanlash", replace_audio: "Almashtirish",
+  uploaded_count: "Yuklandi: {a} / {n}. Hammasi yuklangach, jarayon o‘zi davom etadi.",
+});
+Object.assign(DICT.ru, {
+  "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского: Онлайн- или Быстрые голоса + Перенос голоса.",
+  up_mode: "Каким будет аудио", up_single: "Один голос — весь текст в одном файле", up_split: "Отдельный голос каждому говорящему — отдельные файлы",
+  up_clone: "Один голос + клон — приложение переведёт в оригинальный голос каждого",
+  up_single_d: "Озвучиваете весь текст одним голосом и загружаете один файл.",
+  up_split_d: "Текст и образец оригинального голоса даются отдельно для каждого говорящего. Озвучиваете каждого своим голосом и загружаете отдельные файлы.",
+  up_clone_d: "Озвучиваете весь текст одним голосом и загружаете один файл. Приложение клонирует его в оригинальный голос каждого говорящего.",
+  w_audio_split_t: "Загрузите аудио для каждого говорящего",
+  w_audio_split_d: "Говорящих: {n}. Скопируйте текст каждого, озвучьте выбранным для него голосом и загрузите сюда. Прослушайте оригинал ▶, чтобы подобрать голос.",
+  uploaded: "Загружено", not_uploaded: "Ожидается", pick_audio: "Выбрать аудио", replace_audio: "Заменить",
+  uploaded_count: "Загружено: {a} / {n}. Когда всё будет загружено, процесс продолжится сам.",
+});
+Object.assign(DICT.en, {
+  "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek: Online or Fast voices + Voice conversion.",
+  up_mode: "How the audio is made", up_single: "One voice — all text in one file", up_split: "A separate voice per speaker — separate files",
+  up_clone: "One voice + clone — the app converts it to each speaker’s original voice",
+  up_single_d: "Voice the whole text in one voice and upload one file.",
+  up_split_d: "Each speaker’s text and a sample of their original voice are given separately. Voice each one in the voice you pick and upload separate files.",
+  up_clone_d: "Voice the whole text in one voice and upload one file. The app clones it into each speaker’s original voice.",
+  w_audio_split_t: "Upload audio for each speaker",
+  w_audio_split_d: "{n} speakers. Copy each one’s text, voice it in the voice you chose for them and upload it here. Listen to the original ▶ to pick a matching voice.",
+  uploaded: "Uploaded", not_uploaded: "Waiting", pick_audio: "Choose audio", replace_audio: "Replace",
+  uploaded_count: "Uploaded: {a} / {n}. Once everything is uploaded, the process continues on its own.",
 });

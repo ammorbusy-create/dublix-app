@@ -15,9 +15,6 @@ Vokal/fon ajratish
 
 Ovoz (TTS) va ovozni o'tkazish (STS)
   Chatterbox, Chatterbox Multilingual, Chatterbox VC — MIT License, Copyright (c) 2025 Resemble AI
-  Uzbek-tts-chatterbox (LoRA) — MIT License, UAzimov
-    Training data: Uzbek Speech Corpus (CC-BY-4.0), Mozilla Common Voice Uzbek (CC-0)
-    uz_normalize.py — MIT License, UAzimov
   Silero TTS v5 "cis_base" models — MIT License, Copyright (c) Silero Team
   Kokoro-82M — Apache License 2.0, Copyright (c) hexgrad
   kokoro-onnx (inference code adapted, kokoro_config.json) — MIT License, Copyright (c) 2025 thewh1teagle
