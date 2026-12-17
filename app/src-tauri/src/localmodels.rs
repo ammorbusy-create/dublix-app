@@ -44,8 +44,6 @@ pub const MODELS: &[ModelInfo] = &[
     ModelInfo { id: "edge", kind: "tts", size_mb: 0, needs_engine: false, online: true, builtin: true, rtf_cpu: 0.1, rtf_gpu: 0.1, ram_gb: 0.0, recommended: true },
     ModelInfo { id: "engine", kind: "engine", size_mb: 1700, needs_engine: false, online: false, builtin: false, rtf_cpu: 0.0, rtf_gpu: 0.0, ram_gb: 0.0, recommended: false },
     ModelInfo { id: "chatterbox-multi", kind: "tts", size_mb: 3200, needs_engine: true, online: false, builtin: false, rtf_cpu: 6.0, rtf_gpu: 0.4, ram_gb: 4.0, recommended: false },
-    // o'zbekcha klonlovchi ovoz (UAzimov LoRA + Chatterbox, bizning models-v1 relizida birlashtirilgan)
-    ModelInfo { id: "chatterbox-uz", kind: "tts", size_mb: 2150, needs_engine: true, online: false, builtin: false, rtf_cpu: 7.0, rtf_gpu: 0.5, ram_gb: 4.0, recommended: false },
     // Silero v5 — faqat MIT "cis_base" modeli (o'zbek, qozoq, qirg'iz, tojik, rus va b.), juda tez
     ModelInfo { id: "silero", kind: "tts", size_mb: 92, needs_engine: true, online: false, builtin: false, rtf_cpu: 0.15, rtf_gpu: 0.1, ram_gb: 1.0, recommended: false },
     // Kokoro-82M (ONNX, Apache 2.0): ingliz, ispan, fransuz, hind, italyan, portugal
@@ -57,15 +55,9 @@ pub fn info(id: &str) -> Option<&'static ModelInfo> {
     MODELS.iter().find(|m| m.id == id)
 }
 
-pub const MODELS_RELEASE: &str = "https://github.com/ammorbusy-create/dublix-releases/releases/download/models-v1";
 pub const SILERO_URL: &str = "https://models.silero.ai/models/tts/ru/v5_cis_base_nostress.pt";
 pub const KOKORO_URL: &str = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0";
 pub const KOKORO_FILES: &[(&str, u64)] = &[("kokoro-v1.0.int8.onnx", 80_000_000), ("voices-v1.0.bin", 25_000_000)];
-pub const UZ_FILES: &[(&str, u64)] = &[("t3_uz.safetensors", 1_000_000_000), ("uz_tokenizer.json", 30_000)];
-/// O'zbekcha model uchun rasmiy Chatterbox'ning o'zgarmagan qismlari (ovoz enkoderi, vokoder, standart ovoz) —
-/// ilova o'zi yuklaydi (MB ko'rinadi, uzilsa davom etadi, qotib qolmaydi).
-pub const CB_BASE_URL: &str = "https://huggingface.co/ResembleAI/chatterbox/resolve/main";
-pub const UZ_BASE_FILES: &[(&str, u64)] = &[("ve.safetensors", 5_000_000), ("conds.pt", 50_000), ("s3gen.safetensors", 1_000_000_000)];
 
 /// Model fayllari papkasi (Silero, Kokoro, o'zbekcha Chatterbox)
 pub fn model_dir(models_dir: &Path, id: &str) -> PathBuf {
@@ -76,6 +68,15 @@ pub fn silero_path(models_dir: &Path) -> PathBuf {
 }
 fn files_ok(dir: &Path, files: &[(&str, u64)]) -> bool {
     files.iter().all(|(f, min)| std::fs::metadata(dir.join(f)).map(|m| m.len() >= *min).unwrap_or(false))
+}
+
+/// v0.4.0–0.4.3 dagi o'zbekcha klon modeli olib tashlangan — fayllari (~2 GB) bo'shatiladi.
+pub fn cleanup_removed(models_dir: &Path) {
+    let d = models_dir.join("chatterbox-uz");
+    if d.exists() {
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_file(marker(models_dir, "chatterbox-uz"));
+    }
 }
 
 pub fn engine_dir(models_dir: &Path) -> PathBuf {
@@ -92,8 +93,6 @@ pub fn installed(models_dir: &Path, id: &str) -> bool {
         "edge" => true,
         "engine" => marker(models_dir, "engine").exists() && worker::python(&engine_dir(models_dir)).exists(),
         "chatterbox-multi" | "chatterbox-vc" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
-        "chatterbox-uz" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), UZ_FILES)
-            && files_ok(&model_dir(models_dir, id), UZ_BASE_FILES),
         "silero" => installed(models_dir, "engine") && std::fs::metadata(silero_path(models_dir)).map(|m| m.len() > 80_000_000).unwrap_or(false),
         "kokoro" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), KOKORO_FILES),
         _ => false,
@@ -207,30 +206,6 @@ pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<At
             std::fs::write(marker(models_dir, id), b"ok")?;
             Ok(())
         }
-        "chatterbox-uz" => {
-            if !installed(models_dir, "engine") {
-                install_engine(models_dir, cancel.clone(), p.clone()).await?;
-            }
-            let dir = model_dir(models_dir, id);
-            std::fs::create_dir_all(&dir)?;
-            for (f, min) in UZ_FILES {
-                let pp = p.clone();
-                dl::download(&format!("{MODELS_RELEASE}/{f}"), &dir.join(f), *min, cancel.clone(), move |a, b| pp("download", a, b)).await?;
-            }
-            for (f, min) in UZ_BASE_FILES {
-                let pp = p.clone();
-                dl::download(&format!("{CB_BASE_URL}/{f}"), &dir.join(f), *min, cancel.clone(), move |a, b| pp("download", a, b)).await?;
-            }
-            // tekshiruv: model Dvigatelda ochiladimi (internet kerak emas — hamma fayl joyida)
-            let w = worker::Worker::new(engine_dir(models_dir), res_dir.join("worker").join("dublix_worker.py"));
-            p("check", 0, 0);
-            let r = w.call(json!({"cmd": "fetch", "model": id, "model_dir": dir, "expected_bytes": 1}), Some(cancel), |_, _| {}).await;
-            w.stop().await;
-            r?;
-            std::fs::create_dir_all(marker(models_dir, id).parent().unwrap())?;
-            std::fs::write(marker(models_dir, id), b"ok")?;
-            Ok(())
-        }
         "edge" => Ok(()),
         _ => bail!("BAD_MODEL"),
     }
@@ -249,11 +224,11 @@ pub fn remove(models_dir: &Path, id: &str) -> Result<()> {
         "chatterbox-multi" | "chatterbox-vc" => {
             let _ = std::fs::remove_file(marker(models_dir, id));
             // ikkalasi ham bitta Hugging Face omborida; ikkalasi o'chsa — fayllar ham o'chiriladi
-            if !marker(models_dir, "chatterbox-multi").exists() && !marker(models_dir, "chatterbox-vc").exists() && !marker(models_dir, "chatterbox-uz").exists() {
+            if !marker(models_dir, "chatterbox-multi").exists() && !marker(models_dir, "chatterbox-vc").exists() {
                 let _ = std::fs::remove_dir_all(engine_dir(models_dir).join("hf").join("hub").join("models--ResembleAI--chatterbox"));
             }
         }
-        "chatterbox-uz" | "silero" | "kokoro" => {
+        "silero" | "kokoro" => {
             let _ = std::fs::remove_file(marker(models_dir, id));
             let _ = std::fs::remove_dir_all(model_dir(models_dir, id));
         }

@@ -50,7 +50,6 @@ pub fn run(out: &Path) -> i32 {
     // Whisper VAD modeli, Dvigatel ishchisi va tezlik o'lchash namunasi
     for (what, f) in [("silero VAD", res.join(crate::whisper::VAD_FILE)), ("Dvigatel ishchisi", res.join("worker").join("dublix_worker.py")),
                       ("tezlik namunasi", res.join("worker").join("bench.wav")),
-                      ("o'zbekcha matn normalizatori", res.join("worker").join("uz_normalize.py")),
                       ("Kokoro lug'ati", res.join("worker").join("kokoro_config.json"))] {
         match std::fs::metadata(&f) {
             Ok(m) if m.len() > 1_000 => log.push_str(&format!("OK   {what}: {} KB\n", m.len() / 1024)),

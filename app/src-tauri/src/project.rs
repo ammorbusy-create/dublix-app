@@ -93,6 +93,9 @@ pub struct Project {
     /// STS (ovozni asl gapiruvchiga o'tkazish): "none" | "chatterbox-vc"
     #[serde(default = "no_vc")]
     pub vc: String,
+    /// Qo'lda audio (upload), klonsiz: har bir gapiruvchiga alohida audio fayl (matn va namuna ham alohida)
+    #[serde(default)]
+    pub upload_split: bool,
 }
 
 fn no_vc() -> String {
@@ -103,6 +106,10 @@ impl Project {
     /// Eski (bulut) versiyada yaratilgan va endi davom ettirib bo'lmaydigan loyiha
     pub fn is_legacy(&self) -> bool {
         self.stt != "local" || !["edge", "chatterbox", "silero", "kokoro", "upload"].contains(&self.tts.as_str())
+    }
+    /// Qo'lda audio har bir gapiruvchi uchun alohida faylmi (klon bo'lsa — bitta fayl, ilova o'zi klonlaydi)
+    pub fn upload_per_speaker(&self) -> bool {
+        self.tts == "upload" && self.vc == "none" && self.diarize && self.upload_split
     }
     /// Klon yoki STS uchun gapiruvchilarning toza ovozi kerakmi
     pub fn needs_reference(&self) -> bool {

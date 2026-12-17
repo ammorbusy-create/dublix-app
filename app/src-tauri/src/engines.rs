@@ -51,20 +51,16 @@ pub const KOKORO_VOICES: &[&str] = &["af_alloy", "af_aoede", "af_bella", "af_hea
 
 pub fn tts_supports(engine: &str, lang: &str) -> bool {
     match engine {
-        // o'zbekcha — alohida o'zbekcha modeli bilan
-        "chatterbox" => CHATTERBOX_LANGS.contains(&lang) || lang == "uz",
+        "chatterbox" => CHATTERBOX_LANGS.contains(&lang),
         "silero" => SILERO_VOICES.iter().any(|(l, _)| *l == lang),
         "kokoro" => KOKORO_LANGS.iter().any(|(l, _)| *l == lang),
         _ => true,
     }
 }
 
-/// TTS uchun kerakli model (Chatterbox o'zbekchada — o'zbekcha model)
-pub fn tts_model(engine: &str, lang: &str) -> &'static str {
-    match engine {
-        "chatterbox" if lang == "uz" => "chatterbox-uz",
-        _ => TTS_ENGINES.iter().find(|e| e.id == engine).map(|e| e.model).unwrap_or(""),
-    }
+/// TTS uchun kerakli model
+pub fn tts_model(engine: &str, _lang: &str) -> &'static str {
+    TTS_ENGINES.iter().find(|e| e.id == engine).map(|e| e.model).unwrap_or("")
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -251,11 +247,7 @@ impl Engines {
                 let r = if voice == "clone" { reference } else { None };
                 let out = dest.with_extension("wav");
                 let n = text.chars().count();
-                let req = if model == "chatterbox-uz" {
-                    json!({"cmd": "tts_uz", "text": text, "ref": r, "out": out, "model_dir": localmodels::model_dir(&self.models_dir, model)})
-                } else {
-                    json!({"cmd": "tts", "text": text, "lang": lang, "ref": r, "out": out})
-                };
+                let req = json!({"cmd": "tts", "text": text, "lang": lang, "ref": r, "out": out});
                 self.worker.call(req, self.cancel.clone(), |_, _| {}).await?;
                 if out != dest {
                     std::fs::rename(&out, dest)?;
@@ -359,8 +351,7 @@ mod tests {
     fn chatterbox_language_support() {
         assert!(tts_supports("chatterbox", "ru"));
         assert!(tts_supports("chatterbox", "tr"));
-        assert!(tts_supports("chatterbox", "uz"));
-        assert_eq!(tts_model("chatterbox", "uz"), "chatterbox-uz");
+        assert!(!tts_supports("chatterbox", "uz"));
         assert_eq!(tts_model("chatterbox", "ru"), "chatterbox-multi");
         assert!(tts_supports("silero", "kk") && tts_supports("silero", "uz") && !tts_supports("silero", "en"));
         assert!(tts_supports("kokoro", "fr") && !tts_supports("kokoro", "uz"));

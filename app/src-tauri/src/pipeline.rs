@@ -87,9 +87,55 @@ pub fn part_segments(base: &Path, id: &str, i: usize) -> Result<Vec<srt::Seg>> {
 
 /// Foydalanuvchi bergan audio (qo'lda rejim).
 pub fn manual_audio(work: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(work).ok()?.flatten().map(|e| e.path()).find(|p| {
-        p.file_stem().and_then(|s| s.to_str()) == Some("manual_audio")
-    })
+    manual_audio_for(work, None)
+}
+
+/// Qo'lda audio fayl nomi (kengaytmasiz): bitta fayl — "manual_audio", gapiruvchi bo'yicha — "manual_audio_<id>".
+pub fn manual_audio_stem(speaker: Option<&str>) -> String {
+    match speaker {
+        Some(sp) => format!("manual_audio_{}", sanitize(sp)),
+        None => "manual_audio".into(),
+    }
+}
+
+pub fn manual_audio_for(work: &Path, speaker: Option<&str>) -> Option<PathBuf> {
+    let stem = manual_audio_stem(speaker);
+    std::fs::read_dir(work).ok()?.flatten().map(|e| e.path()).find(|p| p.file_stem().and_then(|s| s.to_str()) == Some(stem.as_str()))
+}
+
+/// Partdagi gapiruvchilar va ularning segmentlari (birinchi chiqish tartibida).
+pub fn part_speakers(p: &Project, segs: &[srt::Seg]) -> Vec<(String, Vec<usize>)> {
+    let mut by: Vec<(String, Vec<usize>)> = vec![];
+    for (k, s) in segs.iter().enumerate() {
+        let sp = if p.diarize { s.speaker.clone().unwrap_or_else(|| "speaker_0".into()) } else { "speaker_0".into() };
+        match by.iter_mut().find(|(x, _)| *x == sp) {
+            Some((_, l)) => l.push(k),
+            None => by.push((sp, vec![k])),
+        }
+    }
+    by
+}
+
+/// Part tarjimasi gapiruvchi belgilari bilan (translated.srt belgini saqlamaydi — source_segs.json dan olinadi).
+pub fn translated_with_speakers(work: &Path) -> Option<Vec<srt::Seg>> {
+    let mut t = srt::parse(&std::fs::read_to_string(work.join("translated.srt")).ok()?);
+    if let Ok(b) = std::fs::read(work.join("source_segs.json")) {
+        if let Ok(src) = serde_json::from_slice::<Vec<srt::Seg>>(&b) {
+            for (a, s) in t.iter_mut().zip(src) {
+                a.speaker = s.speaker;
+            }
+        }
+    }
+    Some(t)
+}
+
+/// Shu part uchun qo'lda audio to'liqmi (gapiruvchi bo'yicha bo'lsa — har biriniki).
+pub fn manual_audio_ready(p: &Project, work: &Path) -> bool {
+    if !p.upload_per_speaker() {
+        return manual_audio(work).is_some();
+    }
+    let Some(segs) = translated_with_speakers(work) else { return false };
+    part_speakers(p, &segs).iter().all(|(sp, _)| manual_audio_for(work, Some(sp)).is_some())
 }
 
 pub async fn run(ctx: &Ctx, id: &str) -> Result<()> {
@@ -538,7 +584,7 @@ async fn process_part(
         t.speaker = s.speaker.clone();
     }
     // ovozni foydalanuvchi o'zi yasab, faylni beradi
-    if p.tts == "upload" && manual_audio(work).is_none() {
+    if p.tts == "upload" && !manual_audio_ready(p, work) {
         return Err(wait_for(ctx, p, "audio", Some(i)));
     }
     ctx.check()?;
@@ -684,7 +730,8 @@ async fn process_part(
 
     // f) video: bo'laklar (kadrlar soni yig'ma hisoblanadi — siljish bo'lmaydi)
     ctx.update(p, "render", prog(0.8));
-    let fps = info.fps;
+    // kadr sanog'i aniq kadr tezligi bilan (yaxlitlangan 29.97 emas, 30000/1001)
+    let fps = media::exact_fps(info.fps).1;
     let mut files = Vec::new();
     let mut cum_ms = 0i64;
     let mut cum_frames = 0u64;
@@ -734,6 +781,19 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
     };
     let vc_on = p.vc != "none";
 
+    if p.upload_per_speaker() {
+        // har bir gapiruvchining o'z audiosi: o'sha gapiruvchi gaplari bo'yicha qayta SRT -> kesish (sxema o'sha)
+        let by = part_speakers(p, segs);
+        let nb = by.len();
+        for (bi, (sp, idxs)) in by.into_iter().enumerate() {
+            let audio = manual_audio_for(work, Some(&sp)).ok_or_else(|| anyhow::anyhow!("audio fayl topilmadi: {sp}"))?;
+            let (pcm, cuts) = cut_audio(ctx, p, segs, &idxs, &audio, work, &format!("manual_{bi}")).await?;
+            fill_with_gaps(&mut clips, &idxs, &cuts, &pcm, segs);
+            (ctx.emit)(json!({"id": p.id, "stage": "tts", "progress": prog(0.2 + 0.6 * (bi + 1) as f32 / nb as f32)}));
+        }
+        let _ = std::fs::write(&cache, serde_json::to_vec(&clips)?);
+        return Ok(clips);
+    }
     if p.tts == "upload" {
         let audio = manual_audio(work).ok_or_else(|| anyhow::anyhow!("audio fayl topilmadi"))?;
         let idx: Vec<usize> = (0..segs.len()).collect();
@@ -1308,8 +1368,6 @@ mod local_tests {
         assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "chatterbox-vc"]);
         assert!(p.needs_reference());
         p.vc = "none".into();
-        p.tts = "chatterbox".into();
-        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "chatterbox-uz"]);
         p.tts = "silero".into();
         assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "silero"]);
         assert!(!p.is_legacy());

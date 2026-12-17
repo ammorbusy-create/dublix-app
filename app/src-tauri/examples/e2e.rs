@@ -21,6 +21,7 @@ async fn main() {
         source_lang: None, duration_ms: 0, status: project::Status::Draft, stage: String::new(), progress: 0.0,
         error: None, parts: vec![], output: None, stt: "local".into(), translator: "manual".into(), tts: tts.clone(),
         diarize: env("DIARIZE", "1") == "1", speakers_n: env("SPEAKERS", "0").parse().unwrap(), vc,
+        upload_split: env("SPLIT", "0") == "1",
     };
     if project::load(&base, "e2e").is_err() {
         project::save(&base, &p).unwrap();
@@ -82,12 +83,25 @@ async fn main() {
                         // foydalanuvchi o'rnida: matnni Chatterbox (standart ovoz) bilan o'qitib, fayl qilib beramiz
                         let part = w.part.unwrap();
                         let d = pipeline::part_dir(&base, "e2e", part);
-                        let tr = srt::parse(&std::fs::read_to_string(d.join("translated.srt")).unwrap());
-                        let text = manual::tts_text(&tr);
-                        let f = d.join("manual_audio.wav");
-                        eng.tts("chatterbox", &text, "default", &lang, None, &f).await.unwrap();
-                        eng.stop_worker().await; // haqiqiy foydalanuvchi faylni tashqarida yasaydi — xotira bo'shasin
-                        println!("  audio: {} s", mixdown::read_wav(&f).map(|x| x.len() / 24_000).unwrap_or(0));
+                        let tr = pipeline::translated_with_speakers(&d).unwrap();
+                        if p.upload_per_speaker() {
+                            // har bir gapiruvchiga alohida fayl, boshqa-boshqa ovoz (tez: Silero)
+                            let voices = ["ru_saida", "ru_igor", "ru_zhazira", "ru_roman"];
+                            for (bi, (sp, idxs)) in pipeline::part_speakers(&p, &tr).into_iter().enumerate() {
+                                let segs: Vec<srt::Seg> = idxs.iter().map(|&k| tr[k].clone()).collect();
+                                let f = d.join(format!("{}.wav", pipeline::manual_audio_stem(Some(&sp))));
+                                eng.tts("silero", &manual::tts_text(&segs), voices[bi % voices.len()], &lang, None, &f).await.unwrap();
+                                println!("  audio {sp}: {} qator", idxs.len());
+                            }
+                            eng.stop_worker().await;
+                            assert!(pipeline::manual_audio_ready(&p, &d));
+                        } else {
+                            let text = manual::tts_text(&tr);
+                            let f = d.join("manual_audio.wav");
+                            eng.tts(&env("AUDIO_TTS", "chatterbox"), &text, &env("AUDIO_VOICE", "default"), &lang, None, &f).await.unwrap();
+                            eng.stop_worker().await; // haqiqiy foydalanuvchi faylni tashqarida yasaydi — xotira bo'shasin
+                            println!("  audio: {} s", mixdown::read_wav(&f).map(|x| x.len() / 24_000).unwrap_or(0));
+                        }
                         p.waiting = None;
                     }
                     k => panic!("kutilmagan: {k}"),
