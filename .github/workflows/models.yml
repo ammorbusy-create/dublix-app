@@ -35,8 +35,8 @@ jobs:
       - name: O'zbekcha ovoz modeli (birlashtirish)
         run: |
           set -e
-          python3 -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
-          python3 -m pip install -q safetensors==0.5.3
+          python3 -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch
+          python3 -m pip install -q safetensors
           mkdir -p dl
           H=https://huggingface.co
           curl -sfL -o dl/t3_cfg.safetensors $H/ResembleAI/chatterbox/resolve/main/t3_cfg.safetensors
