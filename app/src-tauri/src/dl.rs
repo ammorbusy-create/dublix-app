@@ -9,6 +9,10 @@ use tokio::io::AsyncWriteExt;
 /// `min_bytes` — to'liq faylning eng kichik hajmi (yarim fayl "tayyor" deb olinmasin).
 /// `progress(yuklangan, jami)`.
 pub async fn download(url: &str, dest: &Path, min_bytes: u64, cancel: Arc<AtomicBool>, progress: impl Fn(u64, u64)) -> Result<()> {
+    // oldingi urinishda to'liq yuklangan fayl qayta yuklanmaydi
+    if tokio::fs::metadata(dest).await.map(|m| m.len() >= min_bytes.max(1)).unwrap_or(false) {
+        return Ok(());
+    }
     if let Some(d) = dest.parent() {
         tokio::fs::create_dir_all(d).await?;
     }
