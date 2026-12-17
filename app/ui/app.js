@@ -10,10 +10,10 @@ const S = {
   theme: localStorage.getItem("theme") || "light",
   auth: null, info: { bot_url: "#" },
   route: "projects", projectId: null,
-  langs: [], voices: {}, models: null, dl: {}, bench: {}, news: [], plans: null,
+  langs: [], voices: {}, tryVoice: {}, models: null, dl: {}, bench: {}, news: [], plans: null,
   draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz",
     keepBg: localStorage.getItem("keepBg") !== "0",
-    tts: ["edge", "chatterbox", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
+    tts: ["edge", "chatterbox", "silero", "kokoro", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
     vc: localStorage.getItem("vc") === "chatterbox-vc" ? "chatterbox-vc" : "none",
     diarize: localStorage.getItem("diarize") === "1", speakersN: Number(localStorage.getItem("speakersN") || 0) },
   live: {}, running: null,
@@ -31,7 +31,7 @@ const errText = (e) => {
   if (m) return t("E_" + m[1]).replace("{m}", modelName(m[2]));
   return DICT[S.lang]["E_" + s] || s;
 };
-const modelName = (id) => (id ? t("mname_" + id) : "");
+const modelName = (id) => (id === "whisper" ? t("whisper_t") : id ? t("mname_" + id) : "");
 document.documentElement.dataset.theme = S.theme;
 // ------------------------------------------------------------------ DOM yordamchilari
 function h(tag, props, ...kids) {
@@ -261,7 +261,11 @@ async function loadModels(force) {
   return S._mLoading;
 }
 const mInfo = (id) => ((S.models && S.models.models) || []).find((m) => m.id === id) || {};
-const installed = (id) => !id || !!mInfo(id).installed;
+const STT_IDS = ["whisper-f16", "whisper-q8", "whisper"]; // eng kuchlisi birinchi
+/** "whisper" — SRT talabi: 3 variantdan istalgani yetadi */
+const installed = (id) => !id || (id === "whisper" ? STT_IDS.some((x) => !!mInfo(x).installed) : !!mInfo(id).installed);
+/** ishlatiladigan SRT varianti (o'rnatilganlarning eng kuchlisi) */
+const sttId = () => STT_IDS.find((x) => mInfo(x).installed) || "whisper";
 const fmtDur = (min) => min < 60 ? `${Math.max(1, Math.round(min))} ${t("minutes")}` : `${(min / 60).toFixed(min < 600 ? 1 : 0)} ${S.lang === "ru" ? "ч" : S.lang === "en" ? "h" : "soat"}`;
 /** Model tezligi: o'lchangan bo'lsa o'sha, bo'lmasa taxminiy (GPU bor-yo'qligiga qarab). */
 function rtfOf(id) {
@@ -270,6 +274,9 @@ function rtfOf(id) {
   const gpu = S.models && (S.models.device === "cuda" || S.models.device === "mps" || S.models.gpu === "nvidia" || S.models.gpu === "apple");
   return { v: gpu ? m.rtf_gpu : m.rtf_cpu, measured: false };
 }
+/** TTS uchun kerakli model (klonlovchi ovoz o'zbekchada — alohida o'zbekcha model) */
+const ttsModel = (tts, lang) => tts === "chatterbox" ? (lang === "uz" ? "chatterbox-uz" : "chatterbox-multi") : (tts === "silero" || tts === "kokoro") ? tts : "";
+const ttsNeed = (tts, lang) => { const m = ttsModel(tts, lang); return m ? ["engine", m] : []; };
 /** Tanlangan sozlamalar bo'yicha 1 soatlik video uchun taxminiy vaqt (daqiqa). Nutq ~75% deb olinadi. */
 function estimate(d) {
   if (!S.models) return null;
@@ -277,10 +284,10 @@ function estimate(d) {
   const parts = [];
   let measured = true;
   const add = (id, minutes) => { const r = rtfOf(id); if (!r.measured) measured = false; parts.push(r.v * minutes); };
-  add("whisper", 60 + 45);                       // asl video + TTS'ni qayta SRT
+  add(sttId(), 60 + 45);                       // asl video + TTS'ni qayta SRT
   if (d.diarize) add("diarization", 60);
   if (d.tts === "edge") add("edge", 45);
-  if (d.tts === "chatterbox") add("chatterbox-multi", 45);
+  if (ttsModel(d.tts, d.lang)) add(ttsModel(d.tts, d.lang), 45);
   if (d.vc !== "none") add("chatterbox-vc", 45);
   if (d.keepBg) parts.push((sep || 0.15) * 60);
   parts.push(6);                                  // video yig'ish
@@ -334,11 +341,13 @@ function newPage() {
   const estBox = h("div", { class: "est" });
   function drawOpts() {
     const lang = S.langs.find((l) => l.code === d.lang) || {};
-    if (d.tts === "chatterbox" && !lang.chatterbox) d.tts = "edge";
+    // bu tilni biladimi (edge va upload — hamma tilda)
+    const can = (v) => v === "edge" || v === "upload" || !!lang[v];
+    if (!can(d.tts)) d.tts = "edge";
     const ttsSel = h("select", { class: "input", onchange: (e) => save("tts", "tts2", e.target.value) },
-      [["edge", "tts_edge"], ["chatterbox", "tts_chatterbox"], ["upload", "tts_upload"]].map(([v, k]) =>
-        h("option", { value: v, selected: d.tts === v, disabled: v === "chatterbox" && !lang.chatterbox },
-          t(k) + (v === "chatterbox" && !lang.chatterbox ? ` (${t("tts_cb_nolang")})` : ""))));
+      [["edge", "tts_edge"], ["chatterbox", "tts_chatterbox"], ["silero", "tts_silero"], ["kokoro", "tts_kokoro"], ["upload", "tts_upload"]].map(([v, k]) =>
+        h("option", { value: v, selected: d.tts === v, disabled: !can(v) },
+          t(k) + (!can(v) ? ` (${t("tts_cb_nolang")})` : ""))));
     const vcSel = h("select", { class: "input", onchange: (e) => save("vc", "vc", e.target.value) },
       [["none", "vc_none"], ["chatterbox-vc", "vc_cb"]].map(([v, k]) => h("option", { value: v, selected: d.vc === v }, t(k))));
     const spSel = h("select", { class: "input", style: "max-width:200px", disabled: !d.diarize, onchange: (e) => save("speakersN", "speakersN", Number(e.target.value)) },
@@ -349,7 +358,7 @@ function newPage() {
       h("div", { class: "row", style: "align-items:flex-start;margin-bottom:14px" },
         h("div", { class: "grow" }, h("b", {}, t("diarize")), h("p", { class: "desc", style: "margin:4px 0 0" }, t("diarize_d"))), diarSeg),
       d.diarize && field(t("speakers_n"), null, spSel, missNote(["diarization"])),
-      field(t("tts_engine"), null, ttsSel, missNote(d.tts === "chatterbox" ? ["engine", "chatterbox-multi"] : [])),
+      field(t("tts_engine"), null, ttsSel, missNote(ttsNeed(d.tts, d.lang))),
       field(t("vc_engine"), t("vc_hint"), vcSel, missNote(d.vc !== "none" ? ["engine", "chatterbox-vc"] : [])),
       missNote(["whisper"])].filter(Boolean));
     const est = estimate(d);
@@ -367,7 +376,7 @@ function newPage() {
   async function start() {
     if (d.kind === "file" ? !d.file : !d.url) return toast(t("select_source"), true);
     await loadModels(true).catch(() => {});
-    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], d.tts === "chatterbox" ? ["engine", "chatterbox-multi"] : [], d.vc !== "none" ? ["engine", "chatterbox-vc"] : []);
+    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], ttsNeed(d.tts, d.lang), d.vc !== "none" ? ["engine", "chatterbox-vc"] : []);
     const miss = missing(need);
     if (miss.length) return handleStartError("MODEL_MISSING:" + miss[0]);
     startBtn.disabled = true; startBtn.textContent = t("starting");
@@ -592,6 +601,32 @@ function resultCard(path, title, id) {
 
 // ---------- sozlamalar
 const STEP = { download: "step_download", extract: "step_extract", python: "step_python", torch: "step_torch", packages: "step_packages", check: "step_check", fetch: "step_fetch" };
+/** Modellar bo'limida: o'rnatilgan ovoz modelining ovozlarini eshitib ko'rish (namuna bir marta yaratilib saqlanadi). */
+const TRY_ENGINE = { edge: "edge", "chatterbox-multi": "chatterbox", "chatterbox-uz": "chatterbox", silero: "silero", kokoro: "kokoro" };
+function voiceTry(m) {
+  const eng = TRY_ENGINE[m.id];
+  if (!eng || !m.installed || !S.langs) return null;
+  const langs = S.langs.filter((l) => m.id === "edge" ? true : m.id === "chatterbox-uz" ? l.code === "uz" : m.id === "chatterbox-multi" ? l.chatterbox && l.code !== "uz" : !!l[eng]);
+  if (!langs.length) return null;
+  const st = (S.tryVoice[m.id] = S.tryVoice[m.id] || { lang: langs.some((l) => l.code === S.lang) ? S.lang : langs[0].code, voice: "" });
+  const box = h("div", { class: "row wrap", style: "gap:8px;margin-top:10px" });
+  const draw = () => {
+    const key = eng + ":" + st.lang;
+    const vs = S.voices[key] || {};
+    const voices = (vs.list || []).filter((v) => v.id !== "clone");
+    if (voices.length && !voices.some((v) => v.id === st.voice)) st.voice = voices[0].id;
+    const langSel = h("select", { class: "input", style: "max-width:170px", onchange: (e) => { st.lang = e.target.value; st.voice = ""; loadVoices(eng, st.lang).then(draw); draw(); } },
+      langs.map((l) => h("option", { value: l.code, selected: l.code === st.lang }, l.name)));
+    const voiceSel = h("select", { class: "input", style: "max-width:240px", disabled: !voices.length, onchange: (e) => { st.voice = e.target.value; stopAudio(); } },
+      voices.map((v) => h("option", { value: v.id, selected: v.id === st.voice }, voiceLabel(eng, v))));
+    box.replaceChildren(h("span", { class: "muted small" }, t("try_voice")), langSel, vs.list ? voiceSel : h("div", { class: "spin" }),
+      voices.length && playButton("try:" + m.id + ":" + st.lang + ":" + st.voice, async () => invoke("preview_voice", { engine: eng, voice: st.voice, lang: st.lang })));
+  };
+  loadVoices(eng, st.lang).then(draw);
+  draw();
+  return box;
+}
+
 function modelCard(m) {
   const dl = S.dl[m.id];
   const busy = S.models && S.models.busy;
@@ -599,12 +634,15 @@ function modelCard(m) {
   const desc = t("mdesc_" + m.id).replace("{dev}", gpuName);
   const r = rtfOf(m.id);
   const speed = m.kind !== "engine" && r.v ? h("span", { class: "muted small" }, `${t("m_speed")}: ${t("m_rtf").replace("{t}", fmtDur(r.v * 60))} · ${r.measured ? t("m_measured") : t("m_guess")}`) : null;
+  // CPU va GPU uchun taxminiy tezlik (har doim ko'rinadi — qaysi kompyuterga mosligini tanlash uchun)
+  const cg = m.kind !== "engine" && !m.online && m.rtf_cpu ? h("span", { class: "muted small" }, t("m_cpu_gpu").replace("{c}", fmtDur(m.rtf_cpu * 60)).replace("{g}", fmtDur(m.rtf_gpu * 60))) : null;
   const tags = h("div", { class: "row wrap", style: "gap:6px" },
     m.installed ? h("span", { class: "badge done" }, "● " + t("m_installed")) : h("span", { class: "badge" }, t("m_not_installed")),
     m.recommended && h("span", { class: "free-tag" }, t("m_recommended")),
     m.online && h("span", { class: "badge" }, t("m_online")),
     m.needs_engine && h("span", { class: "badge" }, t("m_needs_engine")),
-    m.size_mb > 0 && h("span", { class: "muted small" }, m.size_mb >= 1000 ? `~${(m.size_mb / 1024).toFixed(1)} GB` : `~${m.size_mb} MB`));
+    m.size_mb > 0 && h("span", { class: "muted small" }, m.size_mb >= 1000 ? `~${(m.size_mb / 1024).toFixed(1)} GB` : `~${m.size_mb} MB`),
+    m.ram_gb > 0 && h("span", { class: "muted small" }, "· " + t("m_ram").replace("{n}", m.ram_gb)));
   let action;
   if (dl) {
     const pct = dl.total ? dl.done / dl.total : 0;
@@ -628,7 +666,7 @@ function modelCard(m) {
   }
   return h("div", { class: "card model-card", id: "mc-" + m.id },
     h("div", { class: "row", style: "align-items:flex-start" },
-      h("div", { class: "grow" }, h("h3", {}, t("mname_" + m.id)), h("p", { class: "desc", style: "margin:4px 0 8px" }, desc), tags, speed && h("div", { style: "margin-top:6px" }, speed)),
+      h("div", { class: "grow" }, h("h3", {}, t("mname_" + m.id)), h("p", { class: "desc", style: "margin:4px 0 8px" }, desc), tags, speed && h("div", { style: "margin-top:6px" }, speed), cg && h("div", { style: "margin-top:2px" }, cg), voiceTry(m)),
       action));
 }
 

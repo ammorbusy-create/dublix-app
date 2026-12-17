@@ -1,12 +1,10 @@
-## 🆕 Yangi (v0.3.0) — hammasi kompyuteringizda
-- **API kalitlari endi kerak emas.** Replicate, ElevenLabs va boshqa bulut xizmatlari olib tashlandi — SRT, ovoz va yig'ish kompyuteringizda ishlaydi.
-- **Bitta rejim — «Oddiy dublyaj».** Tarjimani o'zingiz qilasiz: prompt nusxalanadi, ChatGPT / Gemini / DeepSeek / Claude tugmalari bor. Qolgani avtomatik.
-- **Sozlamalar → Modellar:** har bir model nima uchunligi, hajmi, CPU/GPU tezligi; «Yuklab olish» / «O'chirish» va **«Tezlikni o'lchash»** (1 soatlik video qancha vaqt olishi shu kompyuterda o'lchanadi).
-- **Gapiruvchilarni ajratish** (kompyuterda): har bir odamga alohida ovoz.
-- **Ovozlar:** Edge TTS (o'zbek, rus, ingliz va 70+ til, bepul, internet orqali) va **Chatterbox** (23 til, asl ovozni klonlaydi).
-- **Asl ovozga o'xshatish (Chatterbox VC):** tayyor ovoz har bir gapiruvchining videodagi o'z ovoziga o'tkaziladi — o'zbekchada ham ishlaydi (Edge + VC). Vaqt saqlanadi.
-- **«SRT olish»:** tayyor video qaytadan SRT qilinadi, matn tarjimadan olinadi — subtitr vaqti aniq.
-- **Yangiliklar, Tariflar va Yordam** bo'limlari ilovaning o'zida: narxlar botdagi bilan bir xil, yordam xabariga javob shu yerda chiqadi.
+## 🆕 Yangi (v0.4.0) — aniqroq SRT va yangi ovozlar
+- **Shovqinli videoda ham aniq SRT.** SRT olishdan oldin musiqa va shovqin olib tashlanadi, model faqat inson ovozini eshitadi. Gaplar vaqti aniqroq, partlarga kesish va 50/50 to'g'ri pauzalarga tushadi.
+- **SRT modelining 3 varianti:** Yengil (~1.1 GB), O'rta (~1.7 GB), Maksimal (~3.1 GB). O'rnatilganlarning eng kuchlisi avtomatik ishlatiladi.
+- **O'zbekcha klonlovchi ovoz:** asl gapiruvchining ovozini klonlab o'zbekcha gapiradi.
+- **Tez ovozlar (internetsiz):** Markaziy Osiyo (o'zbek, qozoq, qirg'iz, tojik, rus va b.) va Yevropa (ingliz, ispan, fransuz, italyan, portugal, hind) tillari. Kuchsiz kompyuterda ham juda tez.
+- **Har bir ovozni eshitib ko'rish:** Sozlamalar → Modellar'da til va ovozni tanlab ▶ bosing. Namuna bir marta yaratiladi va doim saqlanadi.
+- Modellar bo'limida har bir model uchun sifat, vazifa, kerakli RAM va CPU/GPU tezligi ko'rsatiladi.
 
 ---
 

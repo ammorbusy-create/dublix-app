@@ -203,7 +203,9 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
     let emit = |id: &str, extra: Value| {
         let _ = app.emit("bench", json!({"id": id, "data": extra}));
     };
-    let ids: Vec<&str> = ["separator", "whisper", "diarization", "edge", "chatterbox-multi", "chatterbox-vc"].to_vec();
+    // SRT: ishlatiladigan (o'rnatilganlarning eng kuchlisi) variant o'lchanadi
+    let stt = crate::whisper::VARIANTS.iter().find(|v| crate::whisper::installed(md, v.id)).map(|v| v.id).unwrap_or("whisper");
+    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "silero", "kokoro", "chatterbox-multi", "chatterbox-uz", "chatterbox-vc"].to_vec();
     for id in ids {
         if cancel.load(Ordering::Relaxed) {
             anyhow::bail!("CANCELED");
@@ -229,7 +231,7 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
                     .await??;
                     Ok((el / dur, "cpu".into()))
                 }
-                "whisper" => {
+                "whisper" | "whisper-q8" | "whisper-f16" => {
                     eng.transcribe(&sample, Some("en"), None, |_| {}).await?;
                     Ok((t0.elapsed().as_secs_f64() / dur, "cpu".into()))
                 }
@@ -264,7 +266,8 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
 #[tauri::command]
 pub fn list_langs() -> Value {
     json!(langs::LANGS.iter().map(|l| json!({"code": l.code, "name": l.native, "english": l.english,
-        "chatterbox": engines::tts_supports("chatterbox", l.code)})).collect::<Vec<_>>())
+        "chatterbox": engines::tts_supports("chatterbox", l.code), "silero": engines::tts_supports("silero", l.code),
+        "kokoro": engines::tts_supports("kokoro", l.code)})).collect::<Vec<_>>())
 }
 
 /// TTS ovozlari (Edge: dublyaj tilidagi ovozlar; Chatterbox: klon / standart).

@@ -1,4 +1,4 @@
-"""Dublix "Dvigatel" ishchisi: PyTorch modellari (Chatterbox TTS va VC, edge-tts zaxira).
+"""Dublix "Dvigatel" ishchisi: kompyuterdagi ovoz modellari (Chatterbox TTS/VC, o'zbekcha Chatterbox, Silero, Kokoro; edge-tts zaxira).
 
 Ilova (Rust) bu jarayonni bir marta ishga tushiradi va stdin orqali JSON qatorlar yuboradi:
     {"id": 1, "cmd": "tts", ...}
@@ -18,6 +18,8 @@ PROTO = sys.stdout
 sys.stdout = sys.stderr  # kutubxonalar print() qilsa protokol buzilmasin
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 _models = {}
 
 
@@ -144,6 +146,172 @@ def tts_chatterbox(req, rid):
     return {"sr": m.sr, "pieces": len(pieces)}
 
 
+# ------------------------------------------------------------------ o'zbekcha Chatterbox (UAzimov LoRA, birlashtirilgan)
+UZ_BASE = ("ve.safetensors", "s3gen.safetensors", "conds.pt")
+
+
+def cb_uz(model_dir):
+    """model_dir: t3_uz.safetensors + uz_tokenizer.json. Qolgani (ovoz enkoderi, vokoder) — rasmiy ResembleAI/chatterbox."""
+    _only("cb_uz")
+    if "cb_uz" not in _models:
+        import torch
+        from huggingface_hub import hf_hub_download
+        from safetensors.torch import load_file
+        from chatterbox.models.s3gen import S3Gen
+        from chatterbox.models.t3 import T3
+        from chatterbox.models.t3.modules.t3_config import T3Config
+        from chatterbox.models.tokenizers import EnTokenizer
+        from chatterbox.models.voice_encoder import VoiceEncoder
+        from chatterbox.tts import ChatterboxTTS, Conditionals
+        base = {f: hf_hub_download("ResembleAI/chatterbox", f) for f in UZ_BASE}
+        dev = "cuda" if device() == "cuda" else "cpu"
+        ve = VoiceEncoder()
+        ve.load_state_dict(load_file(base["ve.safetensors"]))
+        ve.to(dev).eval()
+        t3 = T3(T3Config(text_tokens_dict_size=2454))
+        sd = {k: v.float() for k, v in load_file(os.path.join(model_dir, "t3_uz.safetensors")).items()}
+        t3.load_state_dict(sd)
+        t3.to(dev).eval()
+        s3 = S3Gen()
+        s3.load_state_dict(load_file(base["s3gen.safetensors"]), strict=False)
+        s3.to(dev).eval()
+        tok = EnTokenizer(os.path.join(model_dir, "uz_tokenizer.json"))
+        conds = Conditionals.load(base["conds.pt"], map_location=torch.device("cpu")).to(dev)
+        _models["cb_uz"] = ChatterboxTTS(t3, s3, ve, tok, dev, conds=conds)
+    return _models["cb_uz"]
+
+
+def tts_chatterbox_uz(req, rid):
+    import torch
+    from uz_normalize import normalize_uz
+    m = cb_uz(req["model_dir"])
+    ref = req.get("ref") or None
+    pieces = split_sentences(normalize_uz(norm_text(req["text"])), 200)
+    if not pieces:
+        raise RuntimeError("EMPTY_TEXT")
+    gap = torch.zeros(1, int(m.sr * 0.28))
+    out = []
+    for i, s in enumerate(pieces):
+        # muallif tavsiyasi: repetition_penalty=2.0 (1.2 gapni yarmida kesadi)
+        kw = {"repetition_penalty": 2.0, "temperature": 0.8, "exaggeration": 0.5, "cfg_weight": 0.5}
+        if ref:
+            kw["audio_prompt_path"] = ref
+        wav = m.generate(s, **kw)
+        out += [wav.cpu(), gap]
+        send({"id": rid, "progress": (i + 1) / len(pieces)})
+    save_wav(req["out"], torch.cat(out, dim=-1), m.sr)
+    return {"sr": m.sr, "pieces": len(pieces)}
+
+
+# ------------------------------------------------------------------ Silero v5 (faqat MIT "cis_base" modeli)
+def silero(path):
+    _only("silero")
+    if "silero" not in _models:
+        import torch
+        imp = torch.package.PackageImporter(path)
+        m = imp.load_pickle("tts_models", "model")
+        m.to(torch.device("cpu"))
+        _models["silero"] = m
+    return _models["silero"]
+
+
+def tts_silero(req, rid):
+    import torch
+    m = silero(req["model"])
+    sr = 48000
+    pieces = split_sentences(norm_text(req["text"]), 600)
+    if not pieces:
+        raise RuntimeError("EMPTY_TEXT")
+    gap = torch.zeros(int(sr * 0.25))
+    out = []
+    for i, s in enumerate(pieces):
+        try:
+            out += [m.apply_tts(text=s, speaker=req["voice"], sample_rate=sr).cpu(), gap]
+        except ValueError:
+            # ovoz tilining alifbosida bo'lmagan matn (masalan qozoq ovoziga lotincha)
+            raise RuntimeError("SILERO_TEXT")
+        send({"id": rid, "progress": (i + 1) / len(pieces)})
+    save_wav(req["out"], torch.cat(out), sr)
+    return {"sr": sr, "pieces": len(pieces)}
+
+
+# ------------------------------------------------------------------ Kokoro-82M (ONNX)
+# kokoro-onnx (MIT) paketining kichik qismi shu yerga ko'chirilgan: paket numpy>=2 talab qiladi, Chatterbox esa numpy<2.
+# Lug'at: kokoro_config.json (hexgrad/Kokoro-82M, Apache 2.0).
+KOKORO_LANG = {"a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi", "i": "it", "p": "pt-br"}
+KOKORO_SR = 24000
+KOKORO_MAX = 510
+
+
+class _Kokoro:
+    def __init__(self, model_dir):
+        import numpy as np
+        import onnxruntime as rt
+        import espeakng_loader
+        from phonemizer.backend.espeak.wrapper import EspeakWrapper
+        EspeakWrapper.set_data_path(espeakng_loader.get_data_path())
+        EspeakWrapper.set_library(espeakng_loader.get_library_path())
+        with open(os.path.join(ROOT, "kokoro_config.json"), encoding="utf-8") as f:
+            self.vocab = json.load(f)["vocab"]
+        so = rt.SessionOptions()
+        so.intra_op_num_threads = max(1, min(8, os.cpu_count() or 4))
+        self.sess = rt.InferenceSession(os.path.join(model_dir, "kokoro-v1.0.int8.onnx"), so, providers=["CPUExecutionProvider"])
+        self.voices = np.load(os.path.join(model_dir, "voices-v1.0.bin"))
+        self.names = {i.name for i in self.sess.get_inputs()}
+
+    def phonemes(self, text, lang):
+        import phonemizer
+        ph = phonemizer.phonemize(text, lang, preserve_punctuation=True, with_stress=True)
+        return "".join(c for c in ph if c in self.vocab).strip()
+
+    def audio(self, ph, voice):
+        import numpy as np
+        tokens = [self.vocab[c] for c in ph[:KOKORO_MAX] if c in self.vocab]
+        style = self.voices[voice][len(tokens)]
+        ids = [[0, *tokens, 0]]
+        if "input_ids" in self.names:
+            inp = {"input_ids": ids, "style": np.array(style, dtype=np.float32), "speed": np.array([1], dtype=np.int32)}
+        else:
+            inp = {"tokens": ids, "style": style, "speed": np.ones(1, dtype=np.float32)}
+        return self.sess.run(None, inp)[0]
+
+
+def kokoro(model_dir):
+    _only("kokoro")
+    if "kokoro" not in _models:
+        _models["kokoro"] = _Kokoro(model_dir)
+    return _models["kokoro"]
+
+
+def tts_kokoro(req, rid):
+    import numpy as np
+    import soundfile as sf
+    k = kokoro(req["model_dir"])
+    voice = req["voice"]
+    lang = KOKORO_LANG.get(voice[:1], "en-us")
+    pieces = split_sentences(norm_text(req["text"]), 300)
+    if not pieces:
+        raise RuntimeError("EMPTY_TEXT")
+    out = []
+    for i, s in enumerate(pieces):
+        ph = k.phonemes(s, lang)
+        # fonemalar 510 dan oshsa — tinish belgilarida bo'linadi
+        chunks, cur = [], ""
+        for part in re.split(r"(?<=[.,!?;:])\s*", ph):
+            if cur and len(cur) + len(part) + 1 > KOKORO_MAX:
+                chunks.append(cur)
+                cur = part
+            else:
+                cur = (cur + " " + part).strip()
+        if cur:
+            chunks.append(cur)
+        for c in chunks:
+            out += [k.audio(c, voice), np.zeros(int(KOKORO_SR * 0.25), dtype=np.float32)]
+        send({"id": rid, "progress": (i + 1) / len(pieces)})
+    sf.write(req["out"], np.concatenate(out), KOKORO_SR)
+    return {"sr": KOKORO_SR, "pieces": len(pieces)}
+
+
 # ------------------------------------------------------------------ VC
 def vc_chatterbox(req, rid):
     m = cb_vc()
@@ -171,6 +339,12 @@ def fetch(req, rid):
         cb_multi()
     elif model == "chatterbox-vc":
         cb_vc()
+    elif model == "chatterbox-uz":
+        cb_uz(req["model_dir"])
+    elif model == "silero":
+        silero(req["model_path"])
+    elif model == "kokoro":
+        kokoro(req["model_dir"])
     else:
         raise RuntimeError(f"BAD_MODEL:{model}")
     return {"device": device()}
@@ -191,6 +365,16 @@ def bench(req, rid):
         dur = sf.info(out).duration
     elif model == "chatterbox-vc":
         vc_chatterbox({"src": sample, "ref": sample, "out": out}, rid)
+    elif model == "chatterbox-uz":
+        tts_chatterbox_uz({"text": "Bu tezlikni o'lchash uchun qisqa gap.", "model_dir": req["model_dir"], "ref": sample, "out": out}, rid)
+        dur = sf.info(out).duration
+    elif model == "silero":
+        tts_silero({"text": "Bu tezlikni o'lchash uchun qisqa namuna gapi. Dublix kompyuteringizda ishlaydi.", "voice": "uzb_saida",
+                    "model": req["model_path"], "out": out}, rid)
+        dur = sf.info(out).duration
+    elif model == "kokoro":
+        tts_kokoro({"text": "This is a short sample sentence to measure the speed.", "voice": "af_heart", "model_dir": req["model_dir"], "out": out}, rid)
+        dur = sf.info(out).duration
     else:
         raise RuntimeError(f"BAD_MODEL:{model}")
     el = time.time() - t0
@@ -202,6 +386,9 @@ HANDLERS = {
     "tts": lambda req, rid: tts_chatterbox(req, rid),
     "vc": vc_chatterbox,
     "edge": tts_edge,
+    "tts_uz": tts_chatterbox_uz,
+    "silero": tts_silero,
+    "kokoro": tts_kokoro,
     "fetch": fetch,
     "bench": bench,
 }
