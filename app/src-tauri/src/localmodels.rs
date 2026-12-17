@@ -444,7 +444,8 @@ async fn run_uv(dir: &Path, args: &[&str], cancel: &Arc<AtomicBool>, p: &Progres
         // kompyuterdagi sertifikatlar (korporativ proksi/antivirus bo'lsa ham ishlasin)
         .env("UV_NATIVE_TLS", "1")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        // stdout o'qilmaydi — to'lib qolib uv to'xtab qolmasin (holat stderr'dan olinadi)
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
