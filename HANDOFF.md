@@ -21,7 +21,18 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
 
-## v0.4.4 (eng so'nggi)
+## v0.4.5 (eng so'nggi)
+- **STS: Seed-VC** (v1 `seed-uvit-whisper-small-wavenet`, 22 kHz, Whisper-small kodlovchi → ko'p tilli, uzunlik aynan saqlanadi). Chatterbox VC olib tashlandi.
+  - Seed-VC kodi GPL-3.0 — ilova bilan birga kelmaydi: o'rnatishda `dublix-releases` → `models-v1` → `seedvc-code-51383ef.zip`
+    (`scripts/models/seedvc_pack.sh`, workflow `models-seedvc.yml`, branch `models-seedvc`). `<models>/seed-vc/code` ga ochiladi.
+  - `worker/seedvc_engine.py` (GPL-3.0) — inference.py asosida; diffuziya qadamlari: cuda 25 / mps 15 / cpu 10; MPS xato bersa CPU.
+  - Qo'shimcha paketlar: munch, einops, matplotlib (numpy<2 saqlanadi). Og'irliklar HF keshida (~1.85 GB).
+  - Eski loyihadagi `vc: "chatterbox-vc"` → `engines::vc_id` / `Project::migrate` → `seed-vc`.
+- **Silero to'liq olib tashlandi** (model, worker, ovozlar, UI). `tts: "silero"` loyihalar → `edge`, ovozlar qayta tanlanadi. `cleanup_removed` fayllarni o'chiradi. (Whisper VAD — `silero-vad.bin` — boshqa narsa, qoladi.)
+- **Whisper takror halqasi** (uzun video, 3–4-partlarda bitta gap qaytarilardi): `-mc 0` + `whisper::drop_repeats` (3–40 so'zli gap ketma-ket ≥3 marta → bittasi qoladi).
+- Sinov: 61 lib test; e2e Edge + Seed-VC (dialog.mp4, 17.84 s → 17.84 s).
+
+## v0.4.4
 - Qo'lda audio 3 turi (`Project.upload_split`, `upload_per_speaker()`): bitta / har gapiruvchiga alohida fayl
   (`manual_audio_<speaker>.*`, matn `manual_info.by_speaker`, gapiruvchilar `translated_with_speakers` — translated.srt
   belgini saqlamaydi, source_segs.json dan) / bitta + klon (vc). Kesish o'sha `cut_audio` + 50/50.

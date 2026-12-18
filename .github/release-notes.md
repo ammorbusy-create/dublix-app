@@ -1,3 +1,10 @@
+## 🆕 Yangi (v0.4.5)
+- **Yangi «Ovozni o'tkazish» (STS).** Tayyor ovozni har bir gapiruvchining asl ovoziga o'tkazadigan model almashtirildi: istalgan tilda yaxshiroq ishlaydi, xatosi kam, gap uzunligi aynan saqlanadi (kesish va 50/50 buzilmaydi). Videokartada juda tez. Eskisi o'rnatilgan bo'lsa, joyi avtomatik bo'shatiladi — yangisini Sozlamalar → Modellar'dan yuklab oling.
+- «Tez ovozlar (Markaziy Osiyo)» olib tashlandi. O'zbekcha uchun: Onlayn ovozlar + Ovozni o'tkazish. Shu ovozlar tanlangan eski loyihalar ochilganda ovozni qayta tanlash so'raladi.
+
+## 🛠 Tuzatishlar (v0.4.5)
+- **Uzun videoda bitta gap qayta-qayta yozilardi** (3–4-partlarda tarjima uchun hamma qatorda bir xil gap). Sabab: SRT modeli oldingi gapni keyingi bo'lakka «maslahat» qilib olib, bitta gapga tiqilib qolardi. Endi bunday bog'lanish o'chirilgan, ketma-ket 3 va undan ko'p marta aynan takrorlangan gaplar esa avtomatik olib tashlanadi.
+
 ## 🆕 Yangi (v0.4.4)
 - **Qo'lda audio endi 3 xil:** 1) Bitta ovoz — hamma gap bitta faylda; 2) **Har gapiruvchiga alohida ovoz** — har biriga o'z matni va asl ovozidan namuna beriladi, har biriga alohida audio tashlaysiz; 3) Bitta ovoz + klon — ilova har bir gapiruvchining asl ovoziga o'tkazadi.
 - O'zbekcha klonlovchi ovoz olib tashlandi (o'rnatilgan bo'lsa, ~2 GB joy avtomatik bo'shatiladi). O'zbekcha uchun: Onlayn yoki Tez ovozlar + Ovozni o'tkazish.

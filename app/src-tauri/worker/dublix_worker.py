@@ -1,4 +1,4 @@
-"""Dublix "Dvigatel" ishchisi: kompyuterdagi ovoz modellari (Chatterbox TTS/VC, o'zbekcha Chatterbox, Silero, Kokoro; edge-tts zaxira).
+"""Dublix "Dvigatel" ishchisi: kompyuterdagi ovoz modellari (Chatterbox TTS, Kokoro, Seed-VC; edge-tts zaxira).
 
 Ilova (Rust) bu jarayonni bir marta ishga tushiradi va stdin orqali JSON qatorlar yuboradi:
     {"id": 1, "cmd": "tts", ...}
@@ -76,13 +76,20 @@ def cb_multi():
     return _models["cb_multi"]
 
 
-def cb_vc():
-    _only("cb_vc")
-    if "cb_vc" not in _models:
-        from chatterbox.vc import ChatterboxVC
+def seed_vc(code_dir):
+    """Seed-VC: CUDA → GPU; Mac → MPS (ishlamasa CPU); qolganida CPU."""
+    _only("seed_vc")
+    if "seed_vc" not in _models:
+        from seedvc_engine import SeedVC
         dev = device()
-        _models["cb_vc"] = ChatterboxVC.from_pretrained(device="cuda" if dev == "cuda" else "cpu")
-    return _models["cb_vc"]
+        try:
+            _models["seed_vc"] = SeedVC(code_dir, dev)
+        except Exception:
+            if dev == "cpu":
+                raise
+            traceback.print_exc()
+            _models["seed_vc"] = SeedVC(code_dir, "cpu")
+    return _models["seed_vc"]
 
 
 def norm_text(t):
@@ -144,38 +151,6 @@ def tts_chatterbox(req, rid):
         send({"id": rid, "progress": (i + 1) / len(pieces)})
     save_wav(req["out"], torch.cat(out, dim=-1), m.sr)
     return {"sr": m.sr, "pieces": len(pieces)}
-
-
-# ------------------------------------------------------------------ Silero v5 (faqat MIT "cis_base" modeli)
-def silero(path):
-    _only("silero")
-    if "silero" not in _models:
-        import torch
-        imp = torch.package.PackageImporter(path)
-        m = imp.load_pickle("tts_models", "model")
-        m.to(torch.device("cpu"))
-        _models["silero"] = m
-    return _models["silero"]
-
-
-def tts_silero(req, rid):
-    import torch
-    m = silero(req["model"])
-    sr = 48000
-    pieces = split_sentences(norm_text(req["text"]), 600)
-    if not pieces:
-        raise RuntimeError("EMPTY_TEXT")
-    gap = torch.zeros(int(sr * 0.25))
-    out = []
-    for i, s in enumerate(pieces):
-        try:
-            out += [m.apply_tts(text=s, speaker=req["voice"], sample_rate=sr).cpu(), gap]
-        except ValueError:
-            # ovoz tilining alifbosida bo'lmagan matn (masalan qozoq ovoziga lotincha)
-            raise RuntimeError("SILERO_TEXT")
-        send({"id": rid, "progress": (i + 1) / len(pieces)})
-    save_wav(req["out"], torch.cat(out), sr)
-    return {"sr": sr, "pieces": len(pieces)}
 
 
 # ------------------------------------------------------------------ Kokoro-82M (ONNX)
@@ -256,11 +231,25 @@ def tts_kokoro(req, rid):
 
 
 # ------------------------------------------------------------------ VC
-def vc_chatterbox(req, rid):
-    m = cb_vc()
-    wav = m.generate(audio=req["src"], target_voice_path=req["ref"])
-    save_wav(req["out"], wav, m.sr)
-    return {"sr": m.sr}
+VC_STEPS = {"cuda": 25, "mps": 15, "cpu": 10}  # diffuziya qadamlari: sifat ↔ tezlik
+
+
+def vc_seed(req, rid):
+    m = seed_vc(req["code_dir"])
+    steps = int(req.get("steps") or VC_STEPS.get(m.dev.type, 10))
+    prog = lambda x: send({"id": rid, "progress": x})
+    try:
+        sr = m.convert(req["src"], req["ref"], req["out"], steps, prog)
+    except Exception:
+        if m.dev.type != "mps":
+            raise
+        # MPS'da yetishmaydigan amal bo'lsa — CPU'da qayta
+        traceback.print_exc()
+        _models.pop("seed_vc", None)
+        from seedvc_engine import SeedVC
+        m = _models["seed_vc"] = SeedVC(req["code_dir"], "cpu")
+        sr = m.convert(req["src"], req["ref"], req["out"], VC_STEPS["cpu"], prog)
+    return {"sr": sr, "device": m.dev.type}
 
 
 # ------------------------------------------------------------------ edge-tts zaxira (Rust ulanishi ishlamasa)
@@ -310,10 +299,8 @@ def fetch(req, rid):
 def _fetch(req, model):
     if model == "chatterbox-multi":
         cb_multi()
-    elif model == "chatterbox-vc":
-        cb_vc()
-    elif model == "silero":
-        silero(req["model_path"])
+    elif model == "seed-vc":
+        seed_vc(req["code_dir"])
     elif model == "kokoro":
         kokoro(req["model_dir"])
     else:
@@ -334,12 +321,8 @@ def bench(req, rid):
         tts_chatterbox({"text": req.get("text", "This is a short benchmark sentence for timing."), "lang": req.get("lang", "en"),
                         "ref": sample, "out": out}, rid)
         dur = sf.info(out).duration
-    elif model == "chatterbox-vc":
-        vc_chatterbox({"src": sample, "ref": sample, "out": out}, rid)
-    elif model == "silero":
-        tts_silero({"text": "Bu tezlikni o'lchash uchun qisqa namuna gapi. Dublix kompyuteringizda ishlaydi.", "voice": "uzb_saida",
-                    "model": req["model_path"], "out": out}, rid)
-        dur = sf.info(out).duration
+    elif model == "seed-vc":
+        vc_seed({"src": sample, "ref": sample, "out": out, "code_dir": req["code_dir"]}, rid)
     elif model == "kokoro":
         tts_kokoro({"text": "This is a short sample sentence to measure the speed.", "voice": "af_heart", "model_dir": req["model_dir"], "out": out}, rid)
         dur = sf.info(out).duration
@@ -352,9 +335,8 @@ def bench(req, rid):
 HANDLERS = {
     "ping": lambda req, rid: {"device": device()},
     "tts": lambda req, rid: tts_chatterbox(req, rid),
-    "vc": vc_chatterbox,
+    "vc": vc_seed,
     "edge": tts_edge,
-    "silero": tts_silero,
     "kokoro": tts_kokoro,
     "fetch": fetch,
     "bench": bench,
