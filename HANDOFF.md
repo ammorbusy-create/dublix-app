@@ -30,7 +30,7 @@ assets/              ikonka (SVG), telegram/ (bot avatarlari)
   - Eski loyihadagi `vc: "chatterbox-vc"` → `engines::vc_id` / `Project::migrate` → `seed-vc`.
 - **Silero to'liq olib tashlandi** (model, worker, ovozlar, UI). `tts: "silero"` loyihalar → `edge`, ovozlar qayta tanlanadi. `cleanup_removed` fayllarni o'chiradi. (Whisper VAD — `silero-vad.bin` — boshqa narsa, qoladi.)
 - **Whisper takror halqasi** (uzun video, 3–4-partlarda bitta gap qaytarilardi): `-mc 0` + `whisper::drop_repeats` (3–40 so'zli gap ketma-ket ≥3 marta → bittasi qoladi).
-- Sinov: 61 lib test; e2e Edge + Seed-VC (dialog.mp4, 17.84 s → 17.84 s).
+- Sinov: 60 lib test; e2e Edge + Seed-VC (dialog.mp4, 17.84 s → 17.84 s).
 
 ## v0.4.4
 - Qo'lda audio 3 turi (`Project.upload_split`, `upload_per_speaker()`): bitta / har gapiruvchiga alohida fayl
