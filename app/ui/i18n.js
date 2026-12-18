@@ -476,27 +476,21 @@ Object.assign(DICT.en, {
 // ---- v0.4: yangi ovoz modellari (nomsiz)
 Object.assign(DICT.uz, {
   "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun — «Klonlovchi ovoz · O‘zbekcha».",
-  mname_silero: "Tez ovozlar · Markaziy Osiyo", mdesc_silero: "Internetsiz, juda tez (kuchsiz kompyuterda ham). O‘zbek, qozoq, qirg‘iz, tojik, rus, ozarbayjon, ukrain, gruzin, arman. Har tilda 1–2 ta tayyor ovoz, klonsiz.",
-  mname_kokoro: "Tez ovozlar · Yevropa", mdesc_kokoro: "Internetsiz, tez va tabiiy: ingliz (AQSh, Britaniya), ispan, fransuz, hind, italyan, portugal. 40+ tayyor ovoz, klonsiz.",
-  tts_silero: "Tez ovozlar (Markaziy Osiyo) — kompyuterda, internetsiz", tts_kokoro: "Tez ovozlar (Yevropa) — kompyuterda, internetsiz",
+  mname_kokoro: "Tez ovozlar · Yevropa", mdesc_kokoro: "Internetsiz, tez va tabiiy: ingliz (AQSh, Britaniya), ispan, fransuz, hind, italyan, portugal. 40+ tayyor ovoz, klonsiz.", tts_kokoro: "Tez ovozlar (Yevropa) — kompyuterda, internetsiz",
   tts_chatterbox: "Klonlovchi ovoz — kompyuterda, asl ovozni klonlaydi",
-  try_voice: "Eshitib ko‘rish:", E_SILERO_TEXT: "Matn bu ovoz tilining alifbosida emas (masalan, qozoq ovozi uchun kirill yozuvi kerak)",
+  try_voice: "Eshitib ko‘rish:",
 });
 Object.assign(DICT.ru, {
   "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского — «Клонирующий голос · Узбекский».",
-  mname_silero: "Быстрые голоса · Центральная Азия", mdesc_silero: "Без интернета, очень быстро (даже на слабом компьютере). Узбекский, казахский, киргизский, таджикский, русский, азербайджанский, украинский, грузинский, армянский. 1–2 готовых голоса на язык, без клона.",
-  mname_kokoro: "Быстрые голоса · Европа", mdesc_kokoro: "Без интернета, быстро и естественно: английский (США, Великобритания), испанский, французский, хинди, итальянский, португальский. 40+ готовых голосов, без клона.",
-  tts_silero: "Быстрые голоса (Центральная Азия) — на компьютере, без интернета", tts_kokoro: "Быстрые голоса (Европа) — на компьютере, без интернета",
+  mname_kokoro: "Быстрые голоса · Европа", mdesc_kokoro: "Без интернета, быстро и естественно: английский (США, Великобритания), испанский, французский, хинди, итальянский, португальский. 40+ готовых голосов, без клона.", tts_kokoro: "Быстрые голоса (Европа) — на компьютере, без интернета",
   tts_chatterbox: "Клонирующий голос — на компьютере, клонирует оригинал",
-  try_voice: "Прослушать:", E_SILERO_TEXT: "Текст не в алфавите языка этого голоса (например, для казахского голоса нужна кириллица)",
+  try_voice: "Прослушать:",
 });
 Object.assign(DICT.en, {
   "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek — “Cloning voice · Uzbek”.",
-  mname_silero: "Fast voices · Central Asia", mdesc_silero: "Offline and very fast (even on a weak computer). Uzbek, Kazakh, Kyrgyz, Tajik, Russian, Azerbaijani, Ukrainian, Georgian, Armenian. 1–2 ready voices per language, no cloning.",
-  mname_kokoro: "Fast voices · Europe", mdesc_kokoro: "Offline, fast and natural: English (US, UK), Spanish, French, Hindi, Italian, Portuguese. 40+ ready voices, no cloning.",
-  tts_silero: "Fast voices (Central Asia) — on your computer, offline", tts_kokoro: "Fast voices (Europe) — on your computer, offline",
+  mname_kokoro: "Fast voices · Europe", mdesc_kokoro: "Offline, fast and natural: English (US, UK), Spanish, French, Hindi, Italian, Portuguese. 40+ ready voices, no cloning.", tts_kokoro: "Fast voices (Europe) — on your computer, offline",
   tts_chatterbox: "Cloning voice — on your computer, clones the original",
-  try_voice: "Listen:", E_SILERO_TEXT: "The text is not in this voice’s alphabet (e.g. a Kazakh voice needs Cyrillic)",
+  try_voice: "Listen:",
 });
 
 // ---- v0.4.1: aniq "band" xabarlari va ilova ichidagi log
@@ -561,4 +555,20 @@ Object.assign(DICT.en, {
   w_audio_split_d: "{n} speakers. Copy each one’s text, voice it in the voice you chose for them and upload it here. Listen to the original ▶ to pick a matching voice.",
   uploaded: "Uploaded", not_uploaded: "Waiting", pick_audio: "Choose audio", replace_audio: "Replace",
   uploaded_count: "Uploaded: {a} / {n}. Once everything is uploaded, the process continues on its own.",
+});
+// ------------------------------------------------------------------ v0.4.5: Seed-VC, tez ovozlar faqat Yevropa
+Object.assign(DICT.uz, {
+  "mname_seed-vc": "Ovozni o‘tkazish (STS)",
+  "mdesc_seed-vc": "Tayyor ovozni har bir gapiruvchining videodagi asl ovoziga o‘tkazadi. Istalgan til, uzunlik aynan saqlanadi. Videokartada juda tez, oddiy kompyuterda sekinroq.",
+  "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun: Onlayn ovozlar + Ovozni o‘tkazish.",
+});
+Object.assign(DICT.ru, {
+  "mname_seed-vc": "Перенос голоса (STS)",
+  "mdesc_seed-vc": "Переводит готовый голос в оригинальный голос каждого говорящего из видео. Любой язык, длительность сохраняется точно. На видеокарте очень быстро, на обычном компьютере медленнее.",
+  "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского: Онлайн-голоса + Перенос голоса.",
+});
+Object.assign(DICT.en, {
+  "mname_seed-vc": "Voice conversion (STS)",
+  "mdesc_seed-vc": "Converts a ready voice into each speaker’s original voice from the video. Any language, length kept exactly. Very fast on a graphics card, slower on a regular computer.",
+  "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek: Online voices + Voice conversion.",
 });

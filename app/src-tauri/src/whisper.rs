@@ -219,6 +219,8 @@ async fn run(
         "-f".into(), o.clone(),
         "-l".into(), lang.map(whisper_lang).unwrap_or("auto").into(),
         "-ml".into(), "1".into(),
+        // oldingi matnni keyingi oynaga "maslahat" qilib bermaslik: uzun videoda bitta gapni qayta-qayta yozish (takror halqa) shundan
+        "-mc".into(), "0".into(),
         "-oj".into(), "-of".into(), out_base.to_string_lossy().into(),
         "-t".into(), threads.to_string(),
         "-pp".into(), "-sns".into(),
@@ -279,7 +281,10 @@ async fn run(
     // whisper.cpp ba'zan noto'g'ri UTF-8 baytlar chiqaradi
     let text = String::from_utf8_lossy(&raw);
     let v: Value = serde_json::from_str(&text).map_err(|e| anyhow!("whisper JSON: {e}"))?;
-    let words = parse(&v);
+    let (words, dropped) = drop_repeats(parse(&v));
+    if dropped > 0 {
+        note(&format!("SRT: takrorlangan {dropped} so'z olib tashlandi (Whisper halqasi)"));
+    }
     let language = v.pointer("/result/language").and_then(Value::as_str).map(String::from);
     let _ = std::fs::remove_dir_all(&work);
     note(&format!("SRT (Whisper): {} so'z, til: {}", words.len(), language.as_deref().unwrap_or("?")));
@@ -287,6 +292,45 @@ async fn run(
         bail!("SRT: so'zlar topilmadi");
     }
     Ok(Transcript { words, language })
+}
+
+fn norm_word(t: &str) -> String {
+    t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Whisper halqasi: bir xil gap (3–40 so'z) ketma-ket 3 va undan ko'p marta kelsa — faqat birinchisi qoladi.
+/// Odam ikki marta takrorlashi tabiiy, shuning uchun 2 marta takror tegmaydi. Qaytaradi: (so'zlar, olib tashlanganlar soni).
+pub fn drop_repeats(words: Vec<Word>) -> (Vec<Word>, usize) {
+    let keys: Vec<String> = words.iter().map(|w| norm_word(&w.text)).collect();
+    let n = words.len();
+    let mut keep = vec![true; n];
+    let mut i = 0;
+    while i < n {
+        let mut jumped = false;
+        for k in 3..=40usize {
+            if i + 3 * k > n {
+                break;
+            }
+            let same = |a: usize, b: usize| (0..k).all(|j| !keys[a + j].is_empty() && keys[a + j] == keys[b + j]);
+            if same(i, i + k) && same(i, i + 2 * k) {
+                let mut end = i + 3 * k;
+                while end + k <= n && same(i, end) {
+                    end += k;
+                }
+                for x in keep.iter_mut().take(end).skip(i + k) {
+                    *x = false;
+                }
+                i = end;
+                jumped = true;
+                break;
+            }
+        }
+        if !jumped {
+            i += 1;
+        }
+    }
+    let dropped = keep.iter().filter(|k| !**k).count();
+    (words.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect(), dropped)
 }
 
 /// whisper.cpp JSON (`-ml 1 -sow`): har bir element — bitta so'z. Tinish belgisi alohida kelsa oldingi so'zga qo'shiladi,
@@ -350,6 +394,25 @@ pub fn parse(v: &Value) -> Vec<Word> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ws(t: &str) -> Vec<Word> {
+        t.split_whitespace().enumerate().map(|(i, x)| Word { text: x.into(), start_ms: i as i64 * 300, end_ms: i as i64 * 300 + 250, speaker: None }).collect()
+    }
+    fn txt(w: &[Word]) -> String {
+        w.iter().map(|x| x.text.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn whisper_loop_is_collapsed() {
+        let (w, d) = drop_repeats(ws("Salom. Thank you for watching. Thank you for watching. thank you for watching! Thank you for watching. Keyin real gap."));
+        assert_eq!(txt(&w), "Salom. Thank you for watching. Keyin real gap.");
+        assert_eq!(d, 12);
+        // ikki marta takror — tabiiy nutq, tegilmaydi
+        let (w, d) = drop_repeats(ws("I said no no no. I really mean it. I really mean it. Okay."));
+        assert_eq!(d, 0, "{}", txt(&w));
+        let (_, d) = drop_repeats(ws("a b c d e f g"));
+        assert_eq!(d, 0);
+    }
     use serde_json::json;
 
     fn item(t: &str, a: i64, b: i64) -> Value {

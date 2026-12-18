@@ -14,8 +14,11 @@ Vokal/fon ajratish
   UVR MDX-Net (Kim_Vocal_2) — MIT License, Ultimate Vocal Remover contributors
 
 Ovoz (TTS) va ovozni o'tkazish (STS)
-  Chatterbox, Chatterbox Multilingual, Chatterbox VC — MIT License, Copyright (c) 2025 Resemble AI
-  Silero TTS v5 "cis_base" models — MIT License, Copyright (c) Silero Team
+  Chatterbox Multilingual — MIT License, Copyright (c) 2025 Resemble AI
+  Seed-VC (code and weights, v1 seed-uvit-whisper-small-wavenet) — GPL-3.0, Copyright (c) Plachtaa,
+      https://github.com/Plachtaa/seed-vc. Downloaded separately when the user installs it; worker/seedvc_engine.py
+      (adapted from Seed-VC inference.py) is also GPL-3.0. Uses: OpenAI Whisper-small (MIT), NVIDIA BigVGAN v2 (MIT),
+      CAM++ / 3D-Speaker (Apache 2.0).
   Kokoro-82M — Apache License 2.0, Copyright (c) hexgrad
   kokoro-onnx (inference code adapted, kokoro_config.json) — MIT License, Copyright (c) 2025 thewh1teagle
   Edge TTS (online service) — Microsoft; edge-tts (Python) — LGPL-3.0, rany2

@@ -44,40 +44,56 @@ pub const MODELS: &[ModelInfo] = &[
     ModelInfo { id: "edge", kind: "tts", size_mb: 0, needs_engine: false, online: true, builtin: true, rtf_cpu: 0.1, rtf_gpu: 0.1, ram_gb: 0.0, recommended: true },
     ModelInfo { id: "engine", kind: "engine", size_mb: 1700, needs_engine: false, online: false, builtin: false, rtf_cpu: 0.0, rtf_gpu: 0.0, ram_gb: 0.0, recommended: false },
     ModelInfo { id: "chatterbox-multi", kind: "tts", size_mb: 3200, needs_engine: true, online: false, builtin: false, rtf_cpu: 6.0, rtf_gpu: 0.4, ram_gb: 4.0, recommended: false },
-    // Silero v5 — faqat MIT "cis_base" modeli (o'zbek, qozoq, qirg'iz, tojik, rus va b.), juda tez
-    ModelInfo { id: "silero", kind: "tts", size_mb: 92, needs_engine: true, online: false, builtin: false, rtf_cpu: 0.15, rtf_gpu: 0.1, ram_gb: 1.0, recommended: false },
     // Kokoro-82M (ONNX, Apache 2.0): ingliz, ispan, fransuz, hind, italyan, portugal
     ModelInfo { id: "kokoro", kind: "tts", size_mb: 125, needs_engine: true, online: false, builtin: false, rtf_cpu: 0.7, rtf_gpu: 0.3, ram_gb: 1.0, recommended: false },
-    ModelInfo { id: "chatterbox-vc", kind: "vc", size_mb: 1100, needs_engine: true, online: false, builtin: false, rtf_cpu: 1.5, rtf_gpu: 0.1, ram_gb: 2.0, recommended: false },
+    // Seed-VC v1 (whisper-small, 22 kHz): istalgan til, uzunlikni aynan saqlaydi
+    ModelInfo { id: "seed-vc", kind: "vc", size_mb: 1850, needs_engine: true, online: false, builtin: false, rtf_cpu: 2.0, rtf_gpu: 0.15, ram_gb: 2.5, recommended: false },
 ];
 
 pub fn info(id: &str) -> Option<&'static ModelInfo> {
     MODELS.iter().find(|m| m.id == id)
 }
 
-pub const SILERO_URL: &str = "https://models.silero.ai/models/tts/ru/v5_cis_base_nostress.pt";
+/// Seed-VC kodi (GPL-3.0) — scripts/models/seedvc_pack.sh yasaydi, public repodagi models-v1 relizda turadi
+pub const SEEDVC_CODE_URL: &str = "https://github.com/ammorbusy-create/dublix-releases/releases/download/models-v1/seedvc-code-51383ef.zip";
 pub const KOKORO_URL: &str = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0";
 pub const KOKORO_FILES: &[(&str, u64)] = &[("kokoro-v1.0.int8.onnx", 80_000_000), ("voices-v1.0.bin", 25_000_000)];
 
-/// Model fayllari papkasi (Silero, Kokoro, o'zbekcha Chatterbox)
+/// Model fayllari papkasi (Kokoro, Seed-VC kodi)
 pub fn model_dir(models_dir: &Path, id: &str) -> PathBuf {
     models_dir.join(id)
 }
-pub fn silero_path(models_dir: &Path) -> PathBuf {
-    model_dir(models_dir, "silero").join("v5_cis_base_nostress.pt")
+pub fn seedvc_code(models_dir: &Path) -> PathBuf {
+    model_dir(models_dir, "seed-vc").join("code")
 }
 fn files_ok(dir: &Path, files: &[(&str, u64)]) -> bool {
     files.iter().all(|(f, min)| std::fs::metadata(dir.join(f)).map(|m| m.len() >= *min).unwrap_or(false))
 }
 
-/// v0.4.0–0.4.3 dagi o'zbekcha klon modeli olib tashlangan — fayllari (~2 GB) bo'shatiladi.
+/// Olib tashlangan modellar fayllarini bo'shatadi: o'zbekcha klon (v0.4.0–0.4.3, ~2 GB), Silero va Chatterbox VC (v0.4.4 gacha).
 pub fn cleanup_removed(models_dir: &Path) {
-    let d = models_dir.join("chatterbox-uz");
-    if d.exists() {
-        let _ = std::fs::remove_dir_all(&d);
-        let _ = std::fs::remove_file(marker(models_dir, "chatterbox-uz"));
+    for id in ["chatterbox-uz", "silero"] {
+        let d = models_dir.join(id);
+        if d.exists() {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        let _ = std::fs::remove_file(marker(models_dir, id));
+    }
+    let vc = marker(models_dir, "chatterbox-vc");
+    if vc.exists() {
+        let _ = std::fs::remove_file(&vc);
+        // Chatterbox VC va Multilingual bitta omborda — Multilingual o'rnatilmagan bo'lsa fayllar ham o'chadi
+        if !marker(models_dir, "chatterbox-multi").exists() {
+            let _ = std::fs::remove_dir_all(hf_repo(models_dir, "ResembleAI/chatterbox"));
+        }
     }
 }
+
+fn hf_repo(models_dir: &Path, repo: &str) -> PathBuf {
+    engine_dir(models_dir).join("hf").join("hub").join(format!("models--{}", repo.replace('/', "--")))
+}
+/// Seed-VC yuklab oladigan Hugging Face omborlari (o'chirishda tozalanadi)
+const SEEDVC_REPOS: &[&str] = &["Plachta/Seed-VC", "funasr/campplus", "nvidia/bigvgan_v2_22khz_80band_256x", "openai/whisper-small"];
 
 pub fn engine_dir(models_dir: &Path) -> PathBuf {
     models_dir.join("engine")
@@ -92,8 +108,8 @@ pub fn installed(models_dir: &Path, id: &str) -> bool {
         "diarization" => diarize::ready(models_dir),
         "edge" => true,
         "engine" => marker(models_dir, "engine").exists() && worker::python(&engine_dir(models_dir)).exists(),
-        "chatterbox-multi" | "chatterbox-vc" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
-        "silero" => installed(models_dir, "engine") && std::fs::metadata(silero_path(models_dir)).map(|m| m.len() > 80_000_000).unwrap_or(false),
+        "chatterbox-multi" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
+        "seed-vc" => installed(models_dir, "engine") && marker(models_dir, id).exists() && seedvc_code(models_dir).join("modules").join("commons.py").exists(),
         "kokoro" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), KOKORO_FILES),
         _ => false,
     }
@@ -160,7 +176,7 @@ pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<At
         }
         "diarization" => install_diarization(models_dir, cancel, p).await,
         "engine" => install_engine(models_dir, cancel, p).await,
-        "chatterbox-multi" | "chatterbox-vc" => {
+        "chatterbox-multi" => {
             if !installed(models_dir, "engine") {
                 install_engine(models_dir, cancel.clone(), p.clone()).await?;
             }
@@ -178,14 +194,7 @@ pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<At
             std::fs::write(marker(models_dir, id), b"ok")?;
             Ok(())
         }
-        "silero" => {
-            if !installed(models_dir, "engine") {
-                install_engine(models_dir, cancel.clone(), p.clone()).await?;
-            }
-            std::fs::create_dir_all(model_dir(models_dir, id))?;
-            let pp = p.clone();
-            dl::download(SILERO_URL, &silero_path(models_dir), 80_000_000, cancel, move |a, b| pp("download", a, b)).await
-        }
+        "seed-vc" => install_seedvc(models_dir, res_dir, cancel, p).await,
         "kokoro" => {
             if !installed(models_dir, "engine") {
                 install_engine(models_dir, cancel.clone(), p.clone()).await?;
@@ -221,14 +230,18 @@ pub fn remove(models_dir: &Path, id: &str) -> Result<()> {
             // Dvigatelsiz Chatterbox ishlamaydi — hammasi birga o'chadi
             std::fs::remove_dir_all(engine_dir(models_dir)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
         }
-        "chatterbox-multi" | "chatterbox-vc" => {
+        "chatterbox-multi" => {
             let _ = std::fs::remove_file(marker(models_dir, id));
-            // ikkalasi ham bitta Hugging Face omborida; ikkalasi o'chsa — fayllar ham o'chiriladi
-            if !marker(models_dir, "chatterbox-multi").exists() && !marker(models_dir, "chatterbox-vc").exists() {
-                let _ = std::fs::remove_dir_all(engine_dir(models_dir).join("hf").join("hub").join("models--ResembleAI--chatterbox"));
+            let _ = std::fs::remove_dir_all(hf_repo(models_dir, "ResembleAI/chatterbox"));
+        }
+        "seed-vc" => {
+            let _ = std::fs::remove_file(marker(models_dir, id));
+            let _ = std::fs::remove_dir_all(model_dir(models_dir, id));
+            for r in SEEDVC_REPOS {
+                let _ = std::fs::remove_dir_all(hf_repo(models_dir, r));
             }
         }
-        "silero" | "kokoro" => {
+        "kokoro" => {
             let _ = std::fs::remove_file(marker(models_dir, id));
             let _ = std::fs::remove_dir_all(model_dir(models_dir, id));
         }
@@ -238,6 +251,65 @@ pub fn remove(models_dir: &Path, id: &str) -> Result<()> {
     if let Some(o) = b.as_object_mut() {
         o.remove(id);
         let _ = std::fs::write(bench_file(models_dir), serde_json::to_vec(&b)?);
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Seed-VC
+async fn install_seedvc(models_dir: &Path, res_dir: &Path, cancel: Arc<AtomicBool>, p: Progress) -> Result<()> {
+    if !installed(models_dir, "engine") {
+        install_engine(models_dir, cancel.clone(), p.clone()).await?;
+    }
+    let dir = model_dir(models_dir, "seed-vc");
+    std::fs::create_dir_all(&dir)?;
+    // 1) kod (kichik zip)
+    let zip = dir.join("code.zip");
+    let pp = p.clone();
+    dl::download(SEEDVC_CODE_URL, &zip, 100_000, cancel.clone(), move |a, b| pp("download", a, b)).await?;
+    p("extract", 0, 0);
+    let (z2, out) = (zip.clone(), seedvc_code(models_dir));
+    tokio::task::spawn_blocking(move || extract_zip(&z2, &out)).await??;
+    let _ = std::fs::remove_file(&zip);
+    // 2) qo'shimcha kutubxonalar (Chatterbox numpy<2 talab qiladi — saqlab qolinadi)
+    p("packages", 0, 0);
+    let d = engine_dir(models_dir);
+    let py = worker::python(&d).to_string_lossy().to_string();
+    run_uv(&d, &["pip", "install", "--python", &py, "numpy<2", "munch>=4.0.0", "einops>=0.8.0", "matplotlib>=3.8,<3.11"], &cancel, &p, "packages").await?;
+    let _ = std::fs::remove_dir_all(d.join("cache"));
+    // 3) og'irliklar (Hugging Face) — worker yuklab, ochib tekshiradi
+    let w = worker::Worker::new(d.clone(), res_dir.join("worker").join("dublix_worker.py"));
+    let total = info("seed-vc").map(|m| m.size_mb as u64 * 1_048_576).unwrap_or(1);
+    p("fetch", 0, total);
+    let pp = p.clone();
+    let r = w
+        .call(json!({"cmd": "fetch", "model": "seed-vc", "code_dir": seedvc_code(models_dir), "expected_bytes": total}), Some(cancel), move |x, _| {
+            pp("fetch", (x as f64 * total as f64) as u64, total)
+        })
+        .await;
+    w.stop().await;
+    r?;
+    std::fs::create_dir_all(marker(models_dir, "seed-vc").parent().unwrap())?;
+    std::fs::write(marker(models_dir, "seed-vc"), b"ok")?;
+    Ok(())
+}
+
+/// .zip ni `out` papkaga ochadi (eskisi o'chiriladi). Arxivdan tashqariga chiquvchi yo'llar o'tkazib yuboriladi.
+pub fn extract_zip(arch: &Path, out: &Path) -> Result<()> {
+    let _ = std::fs::remove_dir_all(out);
+    std::fs::create_dir_all(out)?;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(arch)?)?;
+    for i in 0..z.len() {
+        let mut e = z.by_index(i)?;
+        let Some(rel) = e.enclosed_name() else { continue };
+        let dest = out.join(rel);
+        if e.is_dir() {
+            std::fs::create_dir_all(&dest)?;
+        } else {
+            if let Some(par) = dest.parent() {
+                std::fs::create_dir_all(par)?;
+            }
+            std::io::copy(&mut e, &mut std::fs::File::create(&dest)?)?;
+        }
     }
     Ok(())
 }
@@ -495,10 +567,41 @@ mod tests {
         }
         let dir = std::env::temp_dir().join(format!("dublix_lm_{}", std::process::id()));
         assert!(installed(&dir, "edge"));
-        assert!(!installed(&dir, "chatterbox-vc"));
+        assert!(!installed(&dir, "seed-vc"));
+        assert!(!installed(&dir, "silero") && info("silero").is_none() && info("chatterbox-vc").is_none());
         assert!(!installed(&dir, "engine"));
         let s = status(&dir);
         assert_eq!(s["models"].as_array().unwrap().len(), MODELS.len());
+    }
+
+    #[test]
+    fn cleanup_removes_old_models_and_zip_extracts_safely() {
+        let dir = std::env::temp_dir().join(format!("dublix_cl_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("silero")).unwrap();
+        std::fs::write(dir.join("silero").join("x.pt"), b"1").unwrap();
+        std::fs::create_dir_all(marker(&dir, "x").parent().unwrap()).unwrap();
+        std::fs::write(marker(&dir, "chatterbox-vc"), b"ok").unwrap();
+        std::fs::write(marker(&dir, "chatterbox-multi"), b"ok").unwrap();
+        std::fs::create_dir_all(hf_repo(&dir, "ResembleAI/chatterbox")).unwrap();
+        cleanup_removed(&dir);
+        assert!(!dir.join("silero").exists() && !marker(&dir, "chatterbox-vc").exists());
+        assert!(hf_repo(&dir, "ResembleAI/chatterbox").exists(), "Multilingual fayllari qolishi kerak");
+        // zip
+        let zp = dir.join("a.zip");
+        {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+            let o = zip::write::SimpleFileOptions::default();
+            w.start_file("modules/commons.py", o).unwrap();
+            std::io::Write::write_all(&mut w, b"x=1").unwrap();
+            w.start_file("../evil.txt", o).unwrap();
+            std::io::Write::write_all(&mut w, b"no").unwrap();
+            w.finish().unwrap();
+        }
+        extract_zip(&zp, &dir.join("code")).unwrap();
+        assert_eq!(std::fs::read(dir.join("code/modules/commons.py")).unwrap(), b"x=1");
+        assert!(!dir.join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

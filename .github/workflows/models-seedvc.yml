@@ -1,0 +1,29 @@
+name: Models (Seed-VC)
+
+# "models-seedvc" branch'ga push: Seed-VC kod paketini (scripts/models/seedvc_pack.sh) yasab, public repodagi "models-v1" relizga qo'yadi.
+on:
+  push:
+    branches: [models-seedvc]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seedvc:
+    runs-on: ubuntu-latest
+    env:
+      PUBLIC_REPO: ${{ vars.RELEASE_REPO || 'ammorbusy-create/dublix-releases' }}
+      TAG: models-v1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paket
+        run: |
+          set -e
+          bash scripts/models/seedvc_pack.sh out
+          echo "seedvc-code-*.zip — Seed-VC (GPL-3.0, Copyright (c) Plachtaa), https://github.com/Plachtaa/seed-vc. Ichida: LICENSE, DUBLIX_README.txt (o'zgarishlar ro'yxati)." > out/LICENSES-seedvc.txt
+          (cd out && sha256sum seedvc-code-*.zip)
+      - name: Public relizga
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: gh release upload "$TAG" out/* -R "$PUBLIC_REPO" --clobber
