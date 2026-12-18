@@ -21,6 +21,27 @@ server/              Flask API + Telegram bot (bot.py, db.py, app.py), testlar: 
 assets/              ikonka (SVG), telegram/ (bot avatarlari)
 ```
 
+## REJA: Web versiya (telefonlar uchun) — Modal serverda (2026-12-18, Ammor qarori)
+Eski «web/telefon qilinmaydi» qarori O'ZGARDI. Kompyuter ilovasi o'z holicha qoladi; qo'shimcha web versiya:
+- **Sayt:** dublix.vercel.app (o'sha manzil — Google Search Console ulangan; `google3a00b69f27901041.html`,
+  verification tegi, SEO matnlari, sitemap/robots SAQLANADI). Bosh sahifa yangi dizayn: yuqorida «Dublyaj qilish»
+  (web, `/app` — telefon va PC brauzerda), pastda «Kompyuter ilovasi» (Windows/Mac yuklab olish). Avval Ammor'ga
+  ko'rsatiladi, keyin push.
+- **Webda:** faqat video FAYL (link/yt-dlp yo'q), faqat **Edge TTS**, **Qo'lda rejim 3 turi bilan** (bitta audio /
+  har gapiruvchiga fayl / bitta + klon Seed-VC). Tarjima qo'lda (prompt → ChatGPT va b.).
+- **Server: Modal.com** (Starter: $30/oy kredit, 250 konteyner + 10 GPU). Har foydalanuvchiga alohida konteyner,
+  faqat ish paytida yonadi (scale-to-zero, memory snapshot, `modal deploy`).
+  - CPU konteyner: Whisper large-v3, MDX (fon/vokal), diarizatsiya, Edge, ffmpeg. Dublyaj kodi = ilovadagi Rust
+    pipeline (interfeyssiz Linux dastur) — 50/50, align/timing/timeline/split, ffmpeg O'ZGARMAYDI.
+  - GPU (T4) faqat qo'lda rejim 3-turi tanlanganda, faqat Seed-VC qadami uchun. 10 tadan ortig'i navbatda
+    (Modal o'zi kutadi); saytda «Navbatdasiz, oldingizda N kishi».
+  - Tarjimani kutish paytida server o'chadi, loyiha Modal Volume'da.
+- **Cloudflare Worker** (`cloud/`): web uchun kirish/obuna, ish boshlash, holat, daqiqa balansi. Modal kaliti
+  telefonga hech qachon tushmaydi.
+- **Tariflar alohida:** ilova — kuniga 10 000 so'm cheksiz; web — daqiqa paketlari (narx sinovdan keyin).
+- **Bosqichlar:** 1) Modal akkaunt (Ammor) + `modal setup` Ammor Mac'ida (brauzerda tasdiq, token chatga yozilmaydi)
+  → 5 daqiqalik videoda narx/vaqt o'lchash; 2) Worker web API; 3) sayt + `/app`; 4) botda web paketlari.
+
 ## v0.4.5 (eng so'nggi)
 - **STS: Seed-VC** (v1 `seed-uvit-whisper-small-wavenet`, 22 kHz, Whisper-small kodlovchi → ko'p tilli, uzunlik aynan saqlanadi). Chatterbox VC olib tashlandi.
   - Seed-VC kodi GPL-3.0 — ilova bilan birga kelmaydi: o'rnatishda `dublix-releases` → `models-v1` → `seedvc-code-51383ef.zip`
@@ -130,7 +151,7 @@ Eslatma: bu sessiyadagi Replicate ulanish tokeni ishlamaydi (401) — narxlarni 
 ## Muhim qarorlar
 - Akkaunt birinchi kirgan kompyuterga bog'lanadi (apparat ID); admin botda `/reset_device username`.
 - Har akkauntning loyihalari va Replicate kaliti alohida (`users/<username>/`).
-- Web/telefon versiya **qilinmaydi** (foydalanuvchi qarori) — faqat kompyuter.
+- Web/telefon versiya: 2026-12-18 dan REJADA (yuqoridagi «Web versiya» bo'limi). Mahalliy telefon ilovasi qilinmaydi.
 - Mac'da hardened runtime o'chirilgan (yt-dlp/ONNX kutubxonalari uchun). Ilovalar imzolanmagan — o'rnatish yo'riqnomasi release-notes.md da.
 
 ## Yangi versiya chiqarish (Claude qiladi)
