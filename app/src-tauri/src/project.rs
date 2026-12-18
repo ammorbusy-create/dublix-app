@@ -90,7 +90,7 @@ pub struct Project {
     /// Gapiruvchilar soni: 0 = avtomatik
     #[serde(default)]
     pub speakers_n: u32,
-    /// STS (ovozni asl gapiruvchiga o'tkazish): "none" | "chatterbox-vc"
+    /// STS (ovozni asl gapiruvchiga o'tkazish): "none" | "seed-vc"
     #[serde(default = "no_vc")]
     pub vc: String,
     /// Qo'lda audio (upload), klonsiz: har bir gapiruvchiga alohida audio fayl (matn va namuna ham alohida)
@@ -103,9 +103,17 @@ fn no_vc() -> String {
 }
 
 impl Project {
+    /// v0.4.5: Chatterbox VC → Seed-VC; Silero olib tashlandi → Edge (ovozlar qaytadan tanlanadi)
+    pub fn migrate(&mut self) {
+        self.vc = crate::engines::vc_id(&self.vc).to_string();
+        if self.tts == "silero" {
+            self.tts = "edge".into();
+            self.voices.clear();
+        }
+    }
     /// Eski (bulut) versiyada yaratilgan va endi davom ettirib bo'lmaydigan loyiha
     pub fn is_legacy(&self) -> bool {
-        self.stt != "local" || !["edge", "chatterbox", "silero", "kokoro", "upload"].contains(&self.tts.as_str())
+        self.stt != "local" || !["edge", "chatterbox", "kokoro", "upload"].contains(&self.tts.as_str())
     }
     /// Qo'lda audio har bir gapiruvchi uchun alohida faylmi (klon bo'lsa — bitta fayl, ilova o'zi klonlaydi)
     pub fn upload_per_speaker(&self) -> bool {
@@ -145,7 +153,9 @@ pub fn dir(base: &Path, id: &str) -> PathBuf {
 }
 
 pub fn load(base: &Path, id: &str) -> Result<Project> {
-    Ok(serde_json::from_slice(&std::fs::read(dir(base, id).join("project.json"))?)?)
+    let mut p: Project = serde_json::from_slice(&std::fs::read(dir(base, id).join("project.json"))?)?;
+    p.migrate();
+    Ok(p)
 }
 
 pub fn save(base: &Path, p: &Project) -> Result<()> {

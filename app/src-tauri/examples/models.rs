@@ -1,5 +1,5 @@
 // Modellarni ilovaning o'z kodi bilan o'rnatish/tekshirish (GUI'siz):
-//   cargo run --example models -- <models_dir> <res_dir> install whisper diarization engine chatterbox-vc ...
+//   cargo run --example models -- <models_dir> <res_dir> install whisper diarization engine seed-vc ...
 //   cargo run --example models -- <models_dir> <res_dir> status
 use dublix_lib::localmodels;
 use std::sync::{atomic::AtomicBool, Arc};

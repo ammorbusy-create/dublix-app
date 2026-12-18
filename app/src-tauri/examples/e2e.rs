@@ -1,5 +1,5 @@
 // To'liq jarayon sinovi (GUI'siz, haqiqiy lokal modellar bilan):
-//   TTS=edge|chatterbox|upload VC=none|chatterbox-vc DIARIZE=0|1 VOICE=clone|default|<edge ovoz> LANG=ru KEEP_BG=0|1
+//   TTS=edge|chatterbox|upload VC=none|seed-vc DIARIZE=0|1 VOICE=clone|default|<edge ovoz> LANG=ru KEEP_BG=0|1
 //   cargo run --profile e2e --example e2e -- <base_dir> <video> <ort_lib> <vocals.onnx> <models_dir> <res_dir>
 // Foydalanuvchi o'rnida avtomatik javob beradi (ovoz tanlash, tarjima, audio).
 use dublix_lib::{engines::Engines, manual, mixdown, pipeline, project, srt};
@@ -85,12 +85,12 @@ async fn main() {
                         let d = pipeline::part_dir(&base, "e2e", part);
                         let tr = pipeline::translated_with_speakers(&d).unwrap();
                         if p.upload_per_speaker() {
-                            // har bir gapiruvchiga alohida fayl, boshqa-boshqa ovoz (tez: Silero)
-                            let voices = ["ru_saida", "ru_igor", "ru_zhazira", "ru_roman"];
+                            // har bir gapiruvchiga alohida fayl, boshqa-boshqa ovoz (Edge)
+                            let voices = ["ru-RU-SvetlanaNeural", "ru-RU-DmitryNeural"];
                             for (bi, (sp, idxs)) in pipeline::part_speakers(&p, &tr).into_iter().enumerate() {
                                 let segs: Vec<srt::Seg> = idxs.iter().map(|&k| tr[k].clone()).collect();
-                                let f = d.join(format!("{}.wav", pipeline::manual_audio_stem(Some(&sp))));
-                                eng.tts("silero", &manual::tts_text(&segs), voices[bi % voices.len()], &lang, None, &f).await.unwrap();
+                                let f = d.join(format!("{}.mp3", pipeline::manual_audio_stem(Some(&sp))));
+                                eng.tts("edge", &manual::tts_text(&segs), voices[bi % voices.len()], &lang, None, &f).await.unwrap();
                                 println!("  audio {sp}: {} qator", idxs.len());
                             }
                             eng.stop_worker().await;

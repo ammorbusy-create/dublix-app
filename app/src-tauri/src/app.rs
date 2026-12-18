@@ -240,7 +240,7 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
     };
     // SRT: ishlatiladigan (o'rnatilganlarning eng kuchlisi) variant o'lchanadi
     let stt = crate::whisper::VARIANTS.iter().find(|v| crate::whisper::installed(md, v.id)).map(|v| v.id).unwrap_or("whisper");
-    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "silero", "kokoro", "chatterbox-multi", "chatterbox-vc"].to_vec();
+    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "kokoro", "chatterbox-multi", "seed-vc"].to_vec();
     for id in ids {
         if cancel.load(Ordering::Relaxed) {
             anyhow::bail!("CANCELED");
@@ -301,7 +301,7 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
 #[tauri::command]
 pub fn list_langs() -> Value {
     json!(langs::LANGS.iter().map(|l| json!({"code": l.code, "name": l.native, "english": l.english,
-        "chatterbox": engines::tts_supports("chatterbox", l.code), "silero": engines::tts_supports("silero", l.code),
+        "chatterbox": engines::tts_supports("chatterbox", l.code),
         "kokoro": engines::tts_supports("kokoro", l.code)})).collect::<Vec<_>>())
 }
 
@@ -778,7 +778,7 @@ mod tests {
 
     #[test]
     fn busy_says_what_is_running() {
-        assert_eq!(busy_code("__model__:chatterbox-vc"), "BUSY:model:chatterbox-vc");
+        assert_eq!(busy_code("__model__:seed-vc"), "BUSY:model:seed-vc");
         assert_eq!(busy_code("__bench__"), "BUSY:bench");
         assert_eq!(busy_code("__srt__:p1"), "BUSY:srt:p1");
         assert_eq!(busy_code("p7"), "BUSY:project:p7");
@@ -786,8 +786,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let st = state(&dir);
         let c = Arc::new(AtomicBool::new(false));
-        claim(&st, "__model__:silero", &c).unwrap();
-        assert_eq!(claim(&st, "p1", &c).unwrap_err(), "BUSY:model:silero");
+        claim(&st, "__model__:kokoro", &c).unwrap();
+        assert_eq!(claim(&st, "p1", &c).unwrap_err(), "BUSY:model:kokoro");
         std::fs::remove_dir_all(&dir).ok();
     }
 

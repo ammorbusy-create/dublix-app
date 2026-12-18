@@ -13,8 +13,8 @@ const S = {
   langs: [], voices: {}, tryVoice: {}, models: null, dl: {}, bench: {}, news: [], plans: null,
   draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz",
     keepBg: localStorage.getItem("keepBg") !== "0",
-    tts: ["edge", "chatterbox", "silero", "kokoro", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
-    vc: localStorage.getItem("vc") === "chatterbox-vc" ? "chatterbox-vc" : "none",
+    tts: ["edge", "chatterbox", "kokoro", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
+    vc: ["seed-vc", "chatterbox-vc"].includes(localStorage.getItem("vc")) ? "seed-vc" : "none",
     diarize: localStorage.getItem("diarize") === "1", speakersN: Number(localStorage.getItem("speakersN") || 0),
     // qo'lda audio turi: "single" (bitta ovoz) | "split" (har gapiruvchiga alohida audio) | "clone" (bitta ovoz + klon)
     upMode: ["single", "split", "clone"].includes(localStorage.getItem("upMode")) ? localStorage.getItem("upMode") : "single" },
@@ -310,9 +310,9 @@ function rtfOf(id) {
   return { v: gpu ? m.rtf_gpu : m.rtf_cpu, measured: false };
 }
 /** Qo'lda audioda klon «Bitta ovoz + klon» tanlovidan keladi; boshqa ovozlarda — STS tanlovidan */
-const effVc = (d) => d.tts === "upload" ? (d.upMode === "clone" ? "chatterbox-vc" : "none") : d.vc;
+const effVc = (d) => d.tts === "upload" ? (d.upMode === "clone" ? "seed-vc" : "none") : d.vc;
 /** TTS uchun kerakli model */
-const ttsModel = (tts) => tts === "chatterbox" ? "chatterbox-multi" : (tts === "silero" || tts === "kokoro") ? tts : "";
+const ttsModel = (tts) => tts === "chatterbox" ? "chatterbox-multi" : tts === "kokoro" ? tts : "";
 const ttsNeed = (tts, lang) => { const m = ttsModel(tts, lang); return m ? ["engine", m] : []; };
 /** Tanlangan sozlamalar bo'yicha 1 soatlik video uchun taxminiy vaqt (daqiqa). Nutq ~75% deb olinadi. */
 function estimate(d) {
@@ -325,7 +325,7 @@ function estimate(d) {
   if (d.diarize) add("diarization", 60);
   if (d.tts === "edge") add("edge", 45);
   if (ttsModel(d.tts, d.lang)) add(ttsModel(d.tts, d.lang), 45);
-  if (effVc(d) !== "none") add("chatterbox-vc", 45);
+  if (effVc(d) !== "none") add("seed-vc", 45);
   if (d.keepBg) parts.push((sep || 0.15) * 60);
   parts.push(6);                                  // video yig'ish
   return { minutes: parts.reduce((a, b) => a + b, 0), measured };
@@ -382,11 +382,11 @@ function newPage() {
     const can = (v) => v === "edge" || v === "upload" || !!lang[v];
     if (!can(d.tts)) d.tts = "edge";
     const ttsSel = h("select", { class: "input", onchange: (e) => save("tts", "tts2", e.target.value) },
-      [["edge", "tts_edge"], ["chatterbox", "tts_chatterbox"], ["silero", "tts_silero"], ["kokoro", "tts_kokoro"], ["upload", "tts_upload"]].map(([v, k]) =>
+      [["edge", "tts_edge"], ["chatterbox", "tts_chatterbox"], ["kokoro", "tts_kokoro"], ["upload", "tts_upload"]].map(([v, k]) =>
         h("option", { value: v, selected: d.tts === v, disabled: !can(v) },
           t(k) + (!can(v) ? ` (${t("tts_cb_nolang")})` : ""))));
     const vcSel = h("select", { class: "input", onchange: (e) => save("vc", "vc", e.target.value) },
-      [["none", "vc_none"], ["chatterbox-vc", "vc_cb"]].map(([v, k]) => h("option", { value: v, selected: d.vc === v }, t(k))));
+      [["none", "vc_none"], ["seed-vc", "vc_cb"]].map(([v, k]) => h("option", { value: v, selected: d.vc === v }, t(k))));
     const spSel = h("select", { class: "input", style: "max-width:200px", disabled: !d.diarize, onchange: (e) => save("speakersN", "speakersN", Number(e.target.value)) },
       [0, 2, 3, 4, 5, 6, 8].map((n) => h("option", { value: n, selected: d.speakersN === n }, n ? String(n) : t("auto"))));
     const diarSeg = h("div", { class: "seg", style: "margin:0" }, [[true, "keep_bg_yes"], [false, "keep_bg_no"]].map(([v, l]) =>
@@ -401,8 +401,8 @@ function newPage() {
         h("div", { class: "grow" }, h("b", {}, t("diarize")), h("p", { class: "desc", style: "margin:4px 0 0" }, t("diarize_d"))), diarSeg),
       d.diarize && field(t("speakers_n"), null, spSel, missNote(["diarization"])),
       field(t("tts_engine"), null, ttsSel, missNote(ttsNeed(d.tts, d.lang))),
-      upload ? field(t("up_mode"), t("up_" + d.upMode + "_d"), upSel, missNote(d.upMode === "clone" ? ["engine", "chatterbox-vc"] : []))
-        : field(t("vc_engine"), t("vc_hint"), vcSel, missNote(d.vc !== "none" ? ["engine", "chatterbox-vc"] : [])),
+      upload ? field(t("up_mode"), t("up_" + d.upMode + "_d"), upSel, missNote(d.upMode === "clone" ? ["engine", "seed-vc"] : []))
+        : field(t("vc_engine"), t("vc_hint"), vcSel, missNote(d.vc !== "none" ? ["engine", "seed-vc"] : [])),
       missNote(["whisper"])].filter(Boolean));
     const est = estimate(d);
     estBox.replaceChildren(...(est ? [svg(I.cpu, 16), h("span", {}, `${t("est_time")}: `), h("b", {}, "≈ " + fmtDur(est.minutes)),
@@ -419,7 +419,7 @@ function newPage() {
   async function start() {
     if (d.kind === "file" ? !d.file : !d.url) return toast(t("select_source"), true);
     await loadModels(true).catch(() => {});
-    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], ttsNeed(d.tts, d.lang), effVc(d) !== "none" ? ["engine", "chatterbox-vc"] : []);
+    const need = ["whisper"].concat(d.diarize ? ["diarization"] : [], ttsNeed(d.tts, d.lang), effVc(d) !== "none" ? ["engine", "seed-vc"] : []);
     const miss = missing(need);
     if (miss.length) return handleStartError("MODEL_MISSING:" + miss[0]);
     startBtn.disabled = true; startBtn.textContent = t("starting");
@@ -673,7 +673,7 @@ function resultCard(path, title, id) {
 // ---------- sozlamalar
 const STEP = { download: "step_download", extract: "step_extract", python: "step_python", torch: "step_torch", packages: "step_packages", check: "step_check", fetch: "step_fetch" };
 /** Modellar bo'limida: o'rnatilgan ovoz modelining ovozlarini eshitib ko'rish (namuna bir marta yaratilib saqlanadi). */
-const TRY_ENGINE = { edge: "edge", "chatterbox-multi": "chatterbox", silero: "silero", kokoro: "kokoro" };
+const TRY_ENGINE = { edge: "edge", "chatterbox-multi": "chatterbox", kokoro: "kokoro" };
 function voiceTry(m) {
   const eng = TRY_ENGINE[m.id];
   if (!eng || !m.installed || !S.langs) return null;

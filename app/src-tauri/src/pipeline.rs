@@ -395,11 +395,11 @@ pub fn required_models(p: &Project) -> Vec<&'static str> {
     if p.diarize {
         v.push("diarization");
     }
-    if matches!(p.tts.as_str(), "chatterbox" | "silero" | "kokoro") {
+    if matches!(p.tts.as_str(), "chatterbox" | "kokoro") {
         v.extend(["engine", crate::engines::tts_model(&p.tts, &p.target_lang)]);
     }
-    if p.vc == "chatterbox-vc" {
-        v.extend(["engine", "chatterbox-vc"]);
+    if crate::engines::vc_id(&p.vc) == "seed-vc" {
+        v.extend(["engine", "seed-vc"]);
     }
     v.dedup();
     v
@@ -853,7 +853,7 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
     // 1) hamma bo'laklar ovozga (+ STS)  2) Dvigatel to'xtatiladi (xotira)  3) har bir bo'lak qayta SRT va kesish
     let nj = jobs.len();
     // Dvigateldagi modellar (keyin xotiradan bo'shatiladi — Whisper uchun joy)
-    let uses_engine = matches!(p.tts.as_str(), "chatterbox" | "silero" | "kokoro") || vc_on;
+    let uses_engine = matches!(p.tts.as_str(), "chatterbox" | "kokoro") || vc_on;
     let mut made: Vec<PathBuf> = Vec::with_capacity(nj);
     for (ji, idxs) in jobs.iter().enumerate() {
         let k0 = idxs[0];
@@ -1231,7 +1231,7 @@ fn write_stereo(path: &Path, l: &[f32], r: &[f32]) -> Result<()> {
 pub fn friendly_error(e: &anyhow::Error) -> String {
     let s = format!("{e:#}");
     // ma'lum kodlar: interfeys tarjima qiladi
-    for code in ["MODEL_MISSING:", "LANG_NOT_SUPPORTED:", "EDGE_HTTP:", "EDGE_OFFLINE", "EDGE_NO_AUDIO", "LEGACY_PROJECT", "WHISPER_MODEL_MISSING", "SILERO_TEXT"] {
+    for code in ["MODEL_MISSING:", "LANG_NOT_SUPPORTED:", "EDGE_HTTP:", "EDGE_OFFLINE", "EDGE_NO_AUDIO", "LEGACY_PROJECT", "WHISPER_MODEL_MISSING"] {
         if let Some(i) = s.find(code) {
             let tail = &s[i..];
             let end = tail.find([' ', '\n', ',', ')']).unwrap_or(tail.len());
@@ -1364,13 +1364,21 @@ mod local_tests {
         assert_eq!(required_models(&p), vec!["whisper"]);
         assert!(!p.is_legacy() && !p.needs_reference());
         p.diarize = true;
-        p.vc = "chatterbox-vc".into();
-        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "chatterbox-vc"]);
+        p.vc = "seed-vc".into();
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "seed-vc"]);
+        p.vc = "chatterbox-vc".into(); // eski loyiha
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "seed-vc"]);
         assert!(p.needs_reference());
         p.vc = "none".into();
-        p.tts = "silero".into();
-        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "silero"]);
+        p.tts = "kokoro".into();
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "kokoro"]);
         assert!(!p.is_legacy());
+        p.tts = "silero".into(); // v0.4.4 gacha: endi Edge'ga o'tadi, ovozlar qayta tanlanadi
+        p.voices.insert("speaker_0".into(), "uzb_saida".into());
+        p.vc = "chatterbox-vc".into();
+        p.migrate();
+        assert_eq!((p.tts.as_str(), p.vc.as_str()), ("edge", "seed-vc"));
+        assert!(p.voices.is_empty() && !p.is_legacy());
         p.tts = "replicate:gemini".into();
         assert!(p.is_legacy());
     }
