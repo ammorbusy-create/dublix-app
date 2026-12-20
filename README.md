@@ -2,6 +2,22 @@
 
 **Dublix** — Windows va macOS kompyuterlari uchun mo‘ljallangan professional video dublyaj ilovasi. U xorijiy videolarni o‘zbek, rus, ingliz va boshqa tillarga tez, sifatli va fon musiqasini saqlagan holda ovozlashtirib beradi.
 
+🌐 **Rasmiy sayt:** [dublix.vercel.app](https://dublix.vercel.app/)
+
+---
+
+## ⬇️ Yuklab olish (eng so‘nggi versiya)
+
+Kompyuteringizga mos faylni bosing — yuklab olish darhol boshlanadi:
+
+| Kompyuter | To‘g‘ridan-to‘g‘ri yuklab olish |
+|---|---|
+| **Windows 10 / 11 (64-bit)** | **[⬇️ Dublix-Windows.exe yuklab olish](https://github.com/ammorbusy-create/dublix-releases/releases/latest/download/Dublix-Windows.exe)** |
+| **Mac — Apple Silicon (M1 / M2 / M3 / M4)** | **[⬇️ Dublix-Mac-AppleSilicon.dmg yuklab olish](https://github.com/ammorbusy-create/dublix-releases/releases/latest/download/Dublix-Mac-AppleSilicon.dmg)** |
+| **Mac — Intel** | **[⬇️ Dublix-Mac-Intel.dmg yuklab olish](https://github.com/ammorbusy-create/dublix-releases/releases/latest/download/Dublix-Mac-Intel.dmg)** |
+
+> Mac turini tekshirish: ** → About This Mac** — *Apple M…* bo‘lsa `AppleSilicon`, *Intel* bo‘lsa `Intel` versiyasini tanlang.
+
 ---
 
 ## 🎯 Ilova nima qiladi?
@@ -25,23 +41,9 @@
 
 ---
 
-## ⬇️ Yuklab olish
-
-Eng so‘nggi versiyani o‘ng tarafdagi **Releases** bo‘limidan yuklab oling:
-
-| Kompyuter | O‘rnatuvchi fayl |
-|---|---|
-| **Windows 10 / 11** | `Dublix_..._x64-setup.exe` |
-| **Mac — Apple Silicon (M1 / M2 / M3 / M4)** | `Dublix_..._aarch64.dmg` |
-| **Mac — Intel** | `Dublix_..._x64.dmg` |
-
-> Mac turini tekshirish: ** → About This Mac** — *Apple M…* bo‘lsa `aarch64.dmg`, *Intel* bo‘lsa `x64.dmg` ni tanlang.
-
----
-
 ## 🚀 Ishni boshlash
 
-1. Telegram bot **@dublix_uz_bot** orqali akkaunt va obuna oling.
+1. Telegram bot **[@dublix_uz_bot](https://t.me/dublix_uz_bot)** orqali akkaunt va obuna oling.
 2. Yuqoridagi jadvaldan kompyuteringizga mos faylni yuklab olib o‘rnating.
 3. Ilovaga kiring va **Sozlamalar → Modellar** bo‘limidan kerakli ovoz va til paketlarini yuklab oling.
 4. **Yangi loyiha** → video → til va ovoz → **Dublyajni boshlash**.
@@ -50,5 +52,5 @@ Eng so‘nggi versiyani o‘ng tarafdagi **Releases** bo‘limidan yuklab oling:
 
 ## 📢 Aloqa va yangiliklar
 
-- **Telegram bot:** `@dublix_uz_bot`
-- **Yangiliklar kanali:** https://t.me/+ZQJXvVtell8xNTQ6
+- **Telegram bot:** [@dublix_uz_bot](https://t.me/dublix_uz_bot)
+- **Yangiliklar kanali:** [Telegram kanal](https://t.me/+ZQJXvVtell8xNTQ6)
