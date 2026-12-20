@@ -21,6 +21,9 @@ Ovoz (TTS) va ovozni o'tkazish (STS)
       CAM++ / 3D-Speaker (Apache 2.0).
   Kokoro-82M — Apache License 2.0, Copyright (c) hexgrad
   kokoro-onnx (inference code adapted, kokoro_config.json) — MIT License, Copyright (c) 2025 thewh1teagle
+  Gapiring v2 (Uzbek TTS) — Code: MIT License; Model & voices: CC BY 4.0.
+      Credit: Gapiring by Gapi (https://gapi.uz), an adaptation of Kyutai Pocket TTS
+      (https://huggingface.co/kyutai/pocket-tts), CC BY 4.0.
   Edge TTS (online service) — Microsoft; edge-tts (Python) — LGPL-3.0, rany2
 
 MIT License (full text)

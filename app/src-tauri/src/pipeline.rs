@@ -395,7 +395,7 @@ pub fn required_models(p: &Project) -> Vec<&'static str> {
     if p.diarize {
         v.push("diarization");
     }
-    if matches!(p.tts.as_str(), "chatterbox" | "kokoro") {
+    if matches!(p.tts.as_str(), "chatterbox" | "kokoro" | "gapiring") {
         v.extend(["engine", crate::engines::tts_model(&p.tts, &p.target_lang)]);
     }
     if crate::engines::vc_id(&p.vc) == "seed-vc" {
@@ -853,7 +853,7 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
     // 1) hamma bo'laklar ovozga (+ STS)  2) Dvigatel to'xtatiladi (xotira)  3) har bir bo'lak qayta SRT va kesish
     let nj = jobs.len();
     // Dvigateldagi modellar (keyin xotiradan bo'shatiladi — Whisper uchun joy)
-    let uses_engine = matches!(p.tts.as_str(), "chatterbox" | "kokoro") || vc_on;
+    let uses_engine = matches!(p.tts.as_str(), "chatterbox" | "kokoro" | "gapiring") || vc_on;
     let mut made: Vec<PathBuf> = Vec::with_capacity(nj);
     for (ji, idxs) in jobs.iter().enumerate() {
         let k0 = idxs[0];
@@ -1372,6 +1372,9 @@ mod local_tests {
         p.vc = "none".into();
         p.tts = "kokoro".into();
         assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "kokoro"]);
+        assert!(!p.is_legacy());
+        p.tts = "gapiring".into();
+        assert_eq!(required_models(&p), vec!["whisper", "diarization", "engine", "gapiring"]);
         assert!(!p.is_legacy());
         p.tts = "silero".into(); // v0.4.4 gacha: endi Edge'ga o'tadi, ovozlar qayta tanlanadi
         p.voices.insert("speaker_0".into(), "uzb_saida".into());

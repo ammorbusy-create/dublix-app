@@ -17,6 +17,7 @@ pub struct TtsEngine {
 }
 pub static TTS_ENGINES: &[TtsEngine] = &[
     TtsEngine { id: "edge", model: "edge" },
+    TtsEngine { id: "gapiring", model: "gapiring" },
     TtsEngine { id: "chatterbox", model: "chatterbox-multi" },
     TtsEngine { id: "kokoro", model: "kokoro" },
     // foydalanuvchi ovozni o'zi yasab yuklaydi (AI Studio, ElevenLabs sayti va h.k.)
@@ -39,10 +40,21 @@ pub const KOKORO_VOICES: &[&str] = &["af_alloy", "af_aoede", "af_bella", "af_hea
     "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable", "bm_george", "bm_lewis", "ef_dora", "em_alex", "em_santa", "ff_siwis",
     "hf_alpha", "hf_beta", "hm_omega", "hm_psi", "if_sara", "im_nicola", "pf_dora", "pm_alex", "pm_santa"];
 
+/// Gapiring v2 (O'zbekcha, ONNX): (id, ko'rinadigan nom, jins, uslub)
+pub const GAPIRING_VOICES: &[(&str, &str, char, &str)] = &[
+    ("f1_narrator", "Malika", 'f', "smooth"),
+    ("f1_warm", "Nilufar", 'f', "warm"),
+    ("f1_news", "Laylo", 'f', "clear"),
+    ("m1_narrator", "Sardor", 'm', "smooth"),
+    ("m1_warm", "Jasur", 'm', "warm"),
+    ("m1_news", "Timur", 'm', "clear"),
+];
+
 pub fn tts_supports(engine: &str, lang: &str) -> bool {
     match engine {
         "chatterbox" => CHATTERBOX_LANGS.contains(&lang),
         "kokoro" => KOKORO_LANGS.iter().any(|(l, _)| *l == lang),
+        "gapiring" => lang == "uz",
         _ => true,
     }
 }
@@ -196,6 +208,20 @@ impl Engines {
                     })
                     .collect())
             }
+            "gapiring" => {
+                if lang != "uz" {
+                    return Ok(vec![]);
+                }
+                Ok(GAPIRING_VOICES
+                    .iter()
+                    .map(|(id, name, g, style)| VoiceInfo {
+                        id: (*id).into(),
+                        name: (*name).into(),
+                        gender: Some(*g),
+                        style: Some((*style).into()),
+                    })
+                    .collect())
+            }
             _ => bail!("BAD_TTS"),
         }
     }
@@ -253,6 +279,21 @@ impl Engines {
                     std::fs::rename(&out, dest)?;
                 }
                 self.note(&format!("TTS Kokoro ({voice}): {} belgi", text.chars().count()));
+                Ok(())
+            }
+            "gapiring" => {
+                if !tts_supports("gapiring", lang) {
+                    bail!("LANG_NOT_SUPPORTED:{lang}");
+                }
+                self.require(&["engine", "gapiring"])?;
+                let out = dest.with_extension("wav");
+                self.worker
+                    .call(json!({"cmd": "gapiring", "text": text, "voice": voice, "out": out}), self.cancel.clone(), |_, _| {})
+                    .await?;
+                if out != dest {
+                    std::fs::rename(&out, dest)?;
+                }
+                self.note(&format!("TTS Gapiring ({voice}): {} belgi", text.chars().count()));
                 Ok(())
             }
             _ => bail!("BAD_TTS"),
@@ -315,6 +356,8 @@ mod tests {
         assert_eq!(vc_id("chatterbox-vc"), "seed-vc");
         assert_eq!(vc_id("none"), "none");
         assert!(tts_supports("kokoro", "fr") && !tts_supports("kokoro", "uz"));
+        assert!(tts_supports("gapiring", "uz") && !tts_supports("gapiring", "ru"));
+        assert_eq!(tts_model("gapiring", "uz"), "gapiring");
         assert!(tts_supports("edge", "uz"));
     }
 

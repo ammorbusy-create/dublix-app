@@ -1,3 +1,8 @@
+## 🆕 Yangi (v0.4.6)
+- **O'zbekcha tez ovozlar (internetsiz).** Sozlamalar → Modellar bo'limiga yangi o'zbekcha oflayn ovozlar qo'shildi (3 ayol va 3 erkak ovozi). Kuchsiz kompyuterda ham CPU da juda tez ishlaydi, internet talab qilmaydi.
+- **Ovozni eshitib ko'rish:** Sozlamalar → Modellar'da ham, loyiha ichida ham ▶ tugmasi orqali barcha 6 ta ovozni darhol sinab eshitish mumkin.
+- **Ovozni o'tkazish (STS) bilan ham, usiz ham ishlaydi:** to'g'ridan-to'g'ri o'zbekcha ovoz berish yoki xohlasangiz har bir gapiruvchining asl ovoziga o'tkazish (STS) bilan birga ishlatish mumkin.
+
 ## 🆕 Yangi (v0.4.5)
 - **Yangi «Ovozni o'tkazish» (STS).** Tayyor ovozni har bir gapiruvchining asl ovoziga o'tkazadigan model almashtirildi: istalgan tilda yaxshiroq ishlaydi, xatosi kam, gap uzunligi aynan saqlanadi (kesish va 50/50 buzilmaydi). Videokartada juda tez. Eskisi o'rnatilgan bo'lsa, joyi avtomatik bo'shatiladi — yangisini Sozlamalar → Modellar'dan yuklab oling.
 - «Tez ovozlar (Markaziy Osiyo)» olib tashlandi. O'zbekcha uchun: Onlayn ovozlar + Ovozni o'tkazish. Shu ovozlar tanlangan eski loyihalar ochilganda ovozni qayta tanlash so'raladi.

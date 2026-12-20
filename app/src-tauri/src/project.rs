@@ -113,7 +113,7 @@ impl Project {
     }
     /// Eski (bulut) versiyada yaratilgan va endi davom ettirib bo'lmaydigan loyiha
     pub fn is_legacy(&self) -> bool {
-        self.stt != "local" || !["edge", "chatterbox", "kokoro", "upload"].contains(&self.tts.as_str())
+        self.stt != "local" || !["edge", "gapiring", "chatterbox", "kokoro", "upload"].contains(&self.tts.as_str())
     }
     /// Qo'lda audio har bir gapiruvchi uchun alohida faylmi (klon bo'lsa — bitta fayl, ilova o'zi klonlaydi)
     pub fn upload_per_speaker(&self) -> bool {

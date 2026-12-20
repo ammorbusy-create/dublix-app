@@ -240,7 +240,7 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
     };
     // SRT: ishlatiladigan (o'rnatilganlarning eng kuchlisi) variant o'lchanadi
     let stt = crate::whisper::VARIANTS.iter().find(|v| crate::whisper::installed(md, v.id)).map(|v| v.id).unwrap_or("whisper");
-    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "kokoro", "chatterbox-multi", "seed-vc"].to_vec();
+    let ids: Vec<&str> = ["separator", stt, "diarization", "edge", "gapiring", "kokoro", "chatterbox-multi", "seed-vc"].to_vec();
     for id in ids {
         if cancel.load(Ordering::Relaxed) {
             anyhow::bail!("CANCELED");
@@ -302,7 +302,8 @@ async fn run_bench(app: &AppHandle, md: &std::path::Path, res: &std::path::Path,
 pub fn list_langs() -> Value {
     json!(langs::LANGS.iter().map(|l| json!({"code": l.code, "name": l.native, "english": l.english,
         "chatterbox": engines::tts_supports("chatterbox", l.code),
-        "kokoro": engines::tts_supports("kokoro", l.code)})).collect::<Vec<_>>())
+        "kokoro": engines::tts_supports("kokoro", l.code),
+        "gapiring": engines::tts_supports("gapiring", l.code)})).collect::<Vec<_>>())
 }
 
 /// TTS ovozlari (Edge: dublyaj tilidagi ovozlar; Chatterbox: klon / standart).

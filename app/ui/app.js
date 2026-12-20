@@ -13,7 +13,7 @@ const S = {
   langs: [], voices: {}, tryVoice: {}, models: null, dl: {}, bench: {}, news: [], plans: null,
   draft: { kind: "file", file: null, url: "", name: "", lang: localStorage.getItem("dubLang") || "uz",
     keepBg: localStorage.getItem("keepBg") !== "0",
-    tts: ["edge", "chatterbox", "kokoro", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
+    tts: ["edge", "gapiring", "chatterbox", "kokoro", "upload"].includes(localStorage.getItem("tts2")) ? localStorage.getItem("tts2") : "edge",
     vc: ["seed-vc", "chatterbox-vc"].includes(localStorage.getItem("vc")) ? "seed-vc" : "none",
     diarize: localStorage.getItem("diarize") === "1", speakersN: Number(localStorage.getItem("speakersN") || 0),
     // qo'lda audio turi: "single" (bitta ovoz) | "split" (har gapiruvchiga alohida audio) | "clone" (bitta ovoz + klon)
@@ -312,7 +312,7 @@ function rtfOf(id) {
 /** Qo'lda audioda klon «Bitta ovoz + klon» tanlovidan keladi; boshqa ovozlarda — STS tanlovidan */
 const effVc = (d) => d.tts === "upload" ? (d.upMode === "clone" ? "seed-vc" : "none") : d.vc;
 /** TTS uchun kerakli model */
-const ttsModel = (tts) => tts === "chatterbox" ? "chatterbox-multi" : tts === "kokoro" ? tts : "";
+const ttsModel = (tts) => tts === "chatterbox" ? "chatterbox-multi" : (tts === "kokoro" || tts === "gapiring") ? tts : "";
 const ttsNeed = (tts, lang) => { const m = ttsModel(tts, lang); return m ? ["engine", m] : []; };
 /** Tanlangan sozlamalar bo'yicha 1 soatlik video uchun taxminiy vaqt (daqiqa). Nutq ~75% deb olinadi. */
 function estimate(d) {
@@ -382,7 +382,7 @@ function newPage() {
     const can = (v) => v === "edge" || v === "upload" || !!lang[v];
     if (!can(d.tts)) d.tts = "edge";
     const ttsSel = h("select", { class: "input", onchange: (e) => save("tts", "tts2", e.target.value) },
-      [["edge", "tts_edge"], ["chatterbox", "tts_chatterbox"], ["kokoro", "tts_kokoro"], ["upload", "tts_upload"]].map(([v, k]) =>
+      [["edge", "tts_edge"], ["gapiring", "tts_gapiring"], ["chatterbox", "tts_chatterbox"], ["kokoro", "tts_kokoro"], ["upload", "tts_upload"]].map(([v, k]) =>
         h("option", { value: v, selected: d.tts === v, disabled: !can(v) },
           t(k) + (!can(v) ? ` (${t("tts_cb_nolang")})` : ""))));
     const vcSel = h("select", { class: "input", onchange: (e) => save("vc", "vc", e.target.value) },
@@ -673,7 +673,7 @@ function resultCard(path, title, id) {
 // ---------- sozlamalar
 const STEP = { download: "step_download", extract: "step_extract", python: "step_python", torch: "step_torch", packages: "step_packages", check: "step_check", fetch: "step_fetch" };
 /** Modellar bo'limida: o'rnatilgan ovoz modelining ovozlarini eshitib ko'rish (namuna bir marta yaratilib saqlanadi). */
-const TRY_ENGINE = { edge: "edge", "chatterbox-multi": "chatterbox", kokoro: "kokoro" };
+const TRY_ENGINE = { edge: "edge", gapiring: "gapiring", "chatterbox-multi": "chatterbox", kokoro: "kokoro" };
 function voiceTry(m) {
   const eng = TRY_ENGINE[m.id];
   if (!eng || !m.installed || !S.langs) return null;

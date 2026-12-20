@@ -556,19 +556,28 @@ Object.assign(DICT.en, {
   uploaded: "Uploaded", not_uploaded: "Waiting", pick_audio: "Choose audio", replace_audio: "Replace",
   uploaded_count: "Uploaded: {a} / {n}. Once everything is uploaded, the process continues on its own.",
 });
-// ------------------------------------------------------------------ v0.4.5: Seed-VC, tez ovozlar faqat Yevropa
+// ------------------------------------------------------------------ v0.4.5: Seed-VC, tez ovozlar (Yevropa + O'zbekcha)
 Object.assign(DICT.uz, {
   "mname_seed-vc": "Ovozni o‘tkazish (STS)",
   "mdesc_seed-vc": "Tayyor ovozni har bir gapiruvchining videodagi asl ovoziga o‘tkazadi. Istalgan til, uzunlik aynan saqlanadi. Videokartada juda tez, oddiy kompyuterda sekinroq.",
-  "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun: Onlayn ovozlar + Ovozni o‘tkazish.",
+  "mdesc_chatterbox-multi": "Asl ovozni klonlab gapiradi: rus, turk, ingliz, arab va jami 23 til. O‘zbekcha uchun: Onlayn yoki Tez ovozlar + Ovozni o‘tkazish.",
+  mname_gapiring: "Tez ovozlar · O‘zbekcha",
+  mdesc_gapiring: "Internetsiz, tez va tabiiy o‘zbekcha ovozlar (ayol va erkak, 6 uslub). Klonsiz — asl ovozga o‘tkazish uchun STS bilan birga ishlatish mumkin.",
+  tts_gapiring: "Tez ovozlar (O‘zbekcha) — kompyuterda, internetsiz",
 });
 Object.assign(DICT.ru, {
   "mname_seed-vc": "Перенос голоса (STS)",
   "mdesc_seed-vc": "Переводит готовый голос в оригинальный голос каждого говорящего из видео. Любой язык, длительность сохраняется точно. На видеокарте очень быстро, на обычном компьютере медленнее.",
-  "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского: Онлайн-голоса + Перенос голоса.",
+  "mdesc_chatterbox-multi": "Говорит клонированным оригинальным голосом: русский, турецкий, английский, арабский — всего 23 языка. Для узбекского: Онлайн- или Быстрые голоса + Перенос голоса.",
+  mname_gapiring: "Быстрые голоса · Узбекский",
+  mdesc_gapiring: "Без интернета, быстро и естественно: узбекские женские и мужские голоса (6 вариантов). Без клона — для сходства с оригиналом можно сочетать с переносом голоса.",
+  tts_gapiring: "Быстрые голоса (Узбекский) — на компьютере, без интернета",
 });
 Object.assign(DICT.en, {
   "mname_seed-vc": "Voice conversion (STS)",
   "mdesc_seed-vc": "Converts a ready voice into each speaker’s original voice from the video. Any language, length kept exactly. Very fast on a graphics card, slower on a regular computer.",
-  "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek: Online voices + Voice conversion.",
+  "mdesc_chatterbox-multi": "Speaks in the cloned original voice: Russian, Turkish, English, Arabic — 23 languages in total. For Uzbek: Online or Fast voices + Voice conversion.",
+  mname_gapiring: "Fast voices · Uzbek",
+  mdesc_gapiring: "Offline, fast and natural Uzbek voices (female and male, 6 styles). No cloning — can be paired with Voice conversion to match the original speaker.",
+  tts_gapiring: "Fast voices (Uzbek) — on your computer, offline",
 });

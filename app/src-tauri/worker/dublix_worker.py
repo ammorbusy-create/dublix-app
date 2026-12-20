@@ -1,4 +1,4 @@
-"""Dublix "Dvigatel" ishchisi: kompyuterdagi ovoz modellari (Chatterbox TTS, Kokoro, Seed-VC; edge-tts zaxira).
+"""Dublix "Dvigatel" ishchisi: kompyuterdagi ovoz modellari (Chatterbox TTS, Kokoro, Gapiring v2, Seed-VC; edge-tts zaxira).
 
 Ilova (Rust) bu jarayonni bir marta ishga tushiradi va stdin orqali JSON qatorlar yuboradi:
     {"id": 1, "cmd": "tts", ...}
@@ -230,6 +230,64 @@ def tts_kokoro(req, rid):
     return {"sr": KOKORO_SR, "pieces": len(pieces)}
 
 
+# ------------------------------------------------------------------ Gapiring v2 (O'zbekcha, ONNX, MIT + CC BY 4.0)
+GAPIRING_SR = 24000
+GAPIRING_PRESETS = {
+    "f1_warm": ("f1", "assistant", "warm"),
+    "f1_narrator": ("f1", "narrator", "book"),
+    "f1_news": ("f1", "narrator", "news"),
+    "m1_warm": ("m1", "assistant", "warm"),
+    "m1_narrator": ("m1", "narrator", "book"),
+    "m1_news": ("m1", "narrator", "news"),
+}
+
+
+def _patch_tokenizers():
+    """tokenizers 1.0+ da Tokenizer.from_file() .compile() chaqirilmaguncha .encode() bermaydi."""
+    try:
+        import tokenizers
+        Tok = tokenizers.Tokenizer
+        if not hasattr(Tok, "encode") and hasattr(Tok, "compile") and not getattr(Tok, "_dublix_patched", False):
+            orig = Tok.from_file
+            Tok.from_file = staticmethod(lambda *a, **kw: orig(*a, **kw).compile())
+            Tok._dublix_patched = True
+    except Exception:
+        pass
+
+
+def gapiring_tts():
+    _only("gapiring")
+    if "gapiring" not in _models:
+        _patch_tokenizers()
+        from gapiring import Gapiring
+        threads = max(1, min(8, os.cpu_count() or 4))
+        _models["gapiring"] = Gapiring(threads=threads, normalize="literary")
+    return _models["gapiring"]
+
+
+def tts_gapiring(req, rid):
+    import numpy as np
+    import soundfile as sf
+    m = gapiring_tts()
+    vid = req.get("voice") or "f1_narrator"
+    voice, role, manner = GAPIRING_PRESETS.get(vid, (vid if vid in ("f1", "m1") else "f1", "narrator", "book"))
+    pieces = split_sentences(norm_text(req["text"]), 300)
+    if not pieces:
+        raise RuntimeError("EMPTY_TEXT")
+    gap = np.zeros(int(GAPIRING_SR * 0.25), dtype=np.float32)
+    out = []
+    for i, s in enumerate(pieces):
+        chunks = [np.asarray(c, dtype=np.float32) for c in m.stream(s, voice=voice, role=role, manner=manner)]
+        if chunks:
+            out.append(np.concatenate(chunks))
+            out.append(gap)
+        send({"id": rid, "progress": (i + 1) / len(pieces)})
+    if not out:
+        raise RuntimeError("EMPTY_AUDIO")
+    sf.write(req["out"], np.concatenate(out), GAPIRING_SR)
+    return {"sr": GAPIRING_SR, "pieces": len(pieces)}
+
+
 # ------------------------------------------------------------------ VC
 VC_STEPS = {"cuda": 25, "mps": 15, "cpu": 10}  # diffuziya qadamlari: sifat ↔ tezlik
 
@@ -303,9 +361,11 @@ def _fetch(req, model):
         seed_vc(req["code_dir"])
     elif model == "kokoro":
         kokoro(req["model_dir"])
+    elif model == "gapiring":
+        gapiring_tts()
     else:
         raise RuntimeError(f"BAD_MODEL:{model}")
-    return {"device": device()}
+    return {"device": "cpu" if model in ("kokoro", "gapiring") else device()}
 
 
 # ------------------------------------------------------------------ tezlik o'lchash
@@ -326,10 +386,14 @@ def bench(req, rid):
     elif model == "kokoro":
         tts_kokoro({"text": "This is a short sample sentence to measure the speed.", "voice": "af_heart", "model_dir": req["model_dir"], "out": out}, rid)
         dur = sf.info(out).duration
+    elif model == "gapiring":
+        tts_gapiring({"text": "Bu tezlikni o'lchash uchun qisqa namuna gapi. Dublix kompyuteringizda ishlaydi.", "voice": "f1_narrator", "out": out}, rid)
+        dur = sf.info(out).duration
     else:
         raise RuntimeError(f"BAD_MODEL:{model}")
     el = time.time() - t0
-    return {"seconds": el, "audio": dur, "rtf": el / max(dur, 0.1), "device": device()}
+    dev = "cpu" if model in ("kokoro", "gapiring") else device()
+    return {"seconds": el, "audio": dur, "rtf": el / max(dur, 0.1), "device": dev}
 
 
 HANDLERS = {
@@ -338,6 +402,7 @@ HANDLERS = {
     "vc": vc_seed,
     "edge": tts_edge,
     "kokoro": tts_kokoro,
+    "gapiring": tts_gapiring,
     "fetch": fetch,
     "bench": bench,
 }
