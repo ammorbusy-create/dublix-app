@@ -44,6 +44,8 @@ pub const MODELS: &[ModelInfo] = &[
     ModelInfo { id: "edge", kind: "tts", size_mb: 0, needs_engine: false, online: true, builtin: true, rtf_cpu: 0.1, rtf_gpu: 0.1, ram_gb: 0.0, recommended: true },
     ModelInfo { id: "engine", kind: "engine", size_mb: 1700, needs_engine: false, online: false, builtin: false, rtf_cpu: 0.0, rtf_gpu: 0.0, ram_gb: 0.0, recommended: false },
     ModelInfo { id: "chatterbox-multi", kind: "tts", size_mb: 3200, needs_engine: true, online: false, builtin: false, rtf_cpu: 6.0, rtf_gpu: 0.4, ram_gb: 4.0, recommended: false },
+    // Gapiring v2 (ONNX, MIT + CC BY 4.0): o'zbekcha, internetsiz, CPU'da real vaqtdan tez
+    ModelInfo { id: "gapiring", kind: "tts", size_mb: 350, needs_engine: true, online: false, builtin: false, rtf_cpu: 0.35, rtf_gpu: 0.35, ram_gb: 1.0, recommended: true },
     // Kokoro-82M (ONNX, Apache 2.0): ingliz, ispan, fransuz, hind, italyan, portugal
     ModelInfo { id: "kokoro", kind: "tts", size_mb: 125, needs_engine: true, online: false, builtin: false, rtf_cpu: 0.7, rtf_gpu: 0.3, ram_gb: 1.0, recommended: false },
     // Seed-VC v1 (whisper-small, 22 kHz): istalgan til, uzunlikni aynan saqlaydi
@@ -108,7 +110,7 @@ pub fn installed(models_dir: &Path, id: &str) -> bool {
         "diarization" => diarize::ready(models_dir),
         "edge" => true,
         "engine" => marker(models_dir, "engine").exists() && worker::python(&engine_dir(models_dir)).exists(),
-        "chatterbox-multi" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
+        "chatterbox-multi" | "gapiring" => installed(models_dir, "engine") && marker(models_dir, id).exists(),
         "seed-vc" => installed(models_dir, "engine") && marker(models_dir, id).exists() && seedvc_code(models_dir).join("modules").join("commons.py").exists(),
         "kokoro" => installed(models_dir, "engine") && marker(models_dir, id).exists() && files_ok(&model_dir(models_dir, id), KOKORO_FILES),
         _ => false,
@@ -215,6 +217,29 @@ pub async fn install(models_dir: &Path, res_dir: &Path, id: &str, cancel: Arc<At
             std::fs::write(marker(models_dir, id), b"ok")?;
             Ok(())
         }
+        "gapiring" => {
+            if !installed(models_dir, "engine") {
+                install_engine(models_dir, cancel.clone(), p.clone()).await?;
+            }
+            // Chatterbox numpy<2 talab qiladi — saqlab qolinadi
+            p("packages", 0, 0);
+            let d = engine_dir(models_dir);
+            let py = worker::python(&d).to_string_lossy().to_string();
+            run_uv(&d, &["pip", "install", "--python", &py, "numpy<2", "gapiring", "onnxruntime>=1.23"], &cancel, &p, "packages").await?;
+            let _ = std::fs::remove_dir_all(d.join("cache"));
+            let w = worker::Worker::new(d, res_dir.join("worker").join("dublix_worker.py"));
+            let total = info(id).map(|m| m.size_mb as u64 * 1_048_576).unwrap_or(1);
+            p("fetch", 0, total);
+            let pp = p.clone();
+            let r = w
+                .call(json!({"cmd": "fetch", "model": id, "expected_bytes": total}), Some(cancel), move |x, _| pp("fetch", (x as f64 * total as f64) as u64, total))
+                .await;
+            w.stop().await;
+            r?;
+            std::fs::create_dir_all(marker(models_dir, id).parent().unwrap())?;
+            std::fs::write(marker(models_dir, id), b"ok")?;
+            Ok(())
+        }
         "edge" => Ok(()),
         _ => bail!("BAD_MODEL"),
     }
@@ -244,6 +269,10 @@ pub fn remove(models_dir: &Path, id: &str) -> Result<()> {
         "kokoro" => {
             let _ = std::fs::remove_file(marker(models_dir, id));
             let _ = std::fs::remove_dir_all(model_dir(models_dir, id));
+        }
+        "gapiring" => {
+            let _ = std::fs::remove_file(marker(models_dir, id));
+            let _ = std::fs::remove_dir_all(hf_repo(models_dir, "islomov/gapi-uz-gapiring-v2"));
         }
         _ => bail!("BAD_MODEL"),
     }
