@@ -668,8 +668,13 @@ async fn process_part(
             media::tempo_wav(&a, &b, pl.audio_tempo).await?;
             mixdown::read_wav(&b)?
         };
-        pcm.resize(target, 0.0);
         fade(&mut pcm);
+        if pcm.len() > target {
+            pcm.truncate(target);
+            fade_out(&mut pcm);
+        } else if pcm.len() < target {
+            pcm.resize(target, 0.0);
+        }
         placed.push((pl.out_start_ms, pcm));
     }
     let voice = mixdown::mix(tl.total_ms, &placed);
@@ -833,7 +838,7 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
                 let (pcm2, cuts2) = cut_audio(ctx, p, segs, &idxs, &out, work, &format!("vc_{bi}")).await?;
                 for (pos, &k) in idxs.iter().enumerate() {
                     if let Some((a, b)) = cuts2[pos] {
-                        clips[k] = pcm2[a..b].to_vec();
+                        clips[k] = trim_silence(&pcm2[a..b]);
                     } // kesib bo'lmasa — o'zgartirilmagan bo'lagi qoladi
                 }
             }
@@ -885,7 +890,7 @@ async fn tts_clips(ctx: &Ctx, p: &Project, segs: &[srt::Seg], work: &Path, prog:
         let (pcm, cuts) = cut_audio(ctx, p, segs, idxs, &made[ji], work, &format!("tts_{ji}")).await?;
         for (pos, &k) in idxs.iter().enumerate() {
             match cuts[pos] {
-                Some((a, b)) => clips[k] = pcm[a..b].to_vec(),
+                Some((a, b)) => clips[k] = trim_silence(&pcm[a..b]),
                 None => {
                     // kesib bo'lmadi: shu segmentni alohida yaratamiz
                     let one = work.join(format!("tts_{ji}_{pos}.audio"));
@@ -974,7 +979,7 @@ fn fill_with_gaps(clips: &mut [Vec<f32>], idxs: &[usize], cuts: &[Option<(usize,
     let mut pos = 0;
     while pos < idxs.len() {
         if let Some((a, b)) = cuts[pos] {
-            clips[idxs[pos]] = pcm[a..b].to_vec();
+            clips[idxs[pos]] = trim_silence(&pcm[a..b]);
             pos += 1;
             continue;
         }
@@ -1021,23 +1026,32 @@ pub fn smooth_join(x: &mut [f32], j: usize) {
     }
 }
 
-/// Bo'lak boshi/oxiridagi jimlikni olib tashlaydi (vaqt hisobini aniq qiladi).
+/// Bo'lak boshi/oxiridagi ortiqcha jimlikni olib tashlaydi (yumshoq undoshlar saqlanadi).
 fn trim_silence(x: &[f32]) -> Vec<f32> {
-    let th = 0.01;
+    let th = 0.008;
     let a = x.iter().position(|v| v.abs() > th).unwrap_or(0);
     let b = x.iter().rposition(|v| v.abs() > th).map(|i| i + 1).unwrap_or(x.len());
     if b <= a {
         return vec![];
     }
-    let pad = mixdown::ms_to_samples(15);
+    let pad = mixdown::ms_to_samples(35);
     x[a.saturating_sub(pad)..(b + pad).min(x.len())].to_vec()
 }
 
 fn fade(x: &mut [f32]) {
-    let n = mixdown::ms_to_samples(8).min(x.len() / 2);
+    let n = mixdown::ms_to_samples(12).min(x.len() / 2);
     for i in 0..n {
         let g = i as f32 / n as f32;
         x[i] *= g;
+        let j = x.len() - 1 - i;
+        x[j] *= g;
+    }
+}
+
+fn fade_out(x: &mut [f32]) {
+    let n = mixdown::ms_to_samples(12).min(x.len());
+    for i in 0..n {
+        let g = i as f32 / n as f32;
         let j = x.len() - 1 - i;
         x[j] *= g;
     }

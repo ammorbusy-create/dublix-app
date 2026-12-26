@@ -152,7 +152,8 @@ pub fn atempo_chain(mut t: f64) -> String {
 
 /// WAV tezligini o'zgartiradi (ovoz balandligi o'zgarmaydi).
 pub async fn tempo_wav(input: &Path, out: &Path, tempo: f64) -> Result<()> {
-    ffmpeg(&["-i", p(input), "-af", &atempo_chain(tempo), "-c:a", "pcm_f32le", p(out)]).await
+    let t = tempo.clamp(0.5, 2.0);
+    ffmpeg(&["-i", p(input), "-af", &atempo_chain(t), "-ar", "44100", "-c:a", "pcm_f32le", p(out)]).await
 }
 
 /// ffmpeg ko'rsatgan yaxlitlangan kadr tezligi (23.98, 29.97 ...) -> aniq standart qiymat ("24000/1001", raqam).
@@ -174,7 +175,7 @@ pub async fn video_piece(input: &Path, out: &Path, start_ms: i64, src_len_ms: i6
         "setpts=(PTS-STARTPTS)*{k:.6},fps={rate},tpad=stop_mode=clone:stop_duration=2,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
     );
     let fr = frames.max(1).to_string();
-    ffmpeg(&["-ss", &secs(start_ms), "-t", &secs(src_len_ms + 200), "-i", p(input), "-an", "-sn", "-dn",
+    ffmpeg(&["-ss", &secs(start_ms), "-i", p(input), "-t", &secs(out_ms + 500), "-an", "-sn", "-dn",
              "-vf", &vf, "-frames:v", &fr, "-r", &rate,
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-video_track_timescale", "90000", p(out)]).await
 }

@@ -64,10 +64,10 @@ pub fn phonetic(s: &str) -> String {
     res
 }
 
-/// Kesish chetlarini eng yaqin sukutga suradi (±200 ms, 10 ms bo'laklar). Faqat atrofdan ancha jim joy
-/// topilsa suriladi; gaplar tartibi va ustma-ust tushmasligi saqlanadi.
+/// Kesish chetlarini eng yaqin haqiqiy sukutga suradi (±120 ms, 40 ms oynada max RMS).
+/// Qisqa undosh pauzalarga (p, t, k, q — 10-20 ms) tushib qolmaydi; gaplar tartibi saqlanadi.
 pub fn snap_to_silence(cuts: &[Option<(i64, i64)>], pcm: &[f32], rate: u32) -> Vec<Option<(i64, i64)>> {
-    const WIN: i64 = 200;
+    const WIN: i64 = 120;
     const FRAME: i64 = 10;
     let fl = (rate as i64 * FRAME / 1000).max(1) as usize;
     let nfr = pcm.len() / fl;
@@ -83,7 +83,12 @@ pub fn snap_to_silence(cuts: &[Option<(i64, i64)>], pcm: &[f32], rate: u32) -> V
     let total = nfr as i64 * FRAME;
     let snap = |t: i64, lo: i64, hi: i64| -> i64 {
         let fr = |ms: i64| ((ms / FRAME).clamp(0, nfr as i64 - 1)) as usize;
-        let here = rms[fr(t)];
+        let win_rms = |ms: i64| -> f32 {
+            let i = fr(ms);
+            let end = (i + 4).min(nfr);
+            rms[i..end].iter().copied().fold(0.0f32, f32::max)
+        };
+        let here = win_rms(t);
         let (a, b) = ((t - WIN).max(lo).max(0), (t + WIN).min(hi).min(total));
         if a >= b {
             return t;
@@ -91,14 +96,14 @@ pub fn snap_to_silence(cuts: &[Option<(i64, i64)>], pcm: &[f32], rate: u32) -> V
         let mut best = (here, t);
         let mut ms = a;
         while ms < b {
-            let v = rms[fr(ms)];
+            let v = win_rms(ms);
             if v < best.0 || (v == best.0 && (ms - t).abs() < (best.1 - t).abs()) {
                 best = (v, ms);
             }
             ms += FRAME;
         }
-        // faqat ancha jimroq bo'lsa (yarmidan kam) yoki deyarli sukut bo'lsa
-        if best.0 < here * 0.5 && (best.1 - t).abs() > 0 { best.1 } else { t }
+        // faqat haqiqiy jim joy topilsa suriladi (so'z ichidagi undoshga tushmasin)
+        if (best.0 < 0.03 || (best.0 < here * 0.35 && best.0 < 0.08)) && (best.1 - t).abs() > 0 { best.1 } else { t }
     };
     let mut out = cuts.to_vec();
     let mut prev_end = 0i64;
